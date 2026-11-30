@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "trail hot 2>/dev/null || cat .trail/_hot.md 2>/dev/null"
+          }
+        ]
+      }
+    ]
+  }
+}
