@@ -4,6 +4,7 @@
   python3 47_reel_style.py analyze <reel.mp4> <work>             → <work>/reel-style/{sheet.jpg,draft.json}
   python3 47_reel_style.py save <draft.json> <id>                → reel-styles/<id>.json (بنك الستايلات)
   python3 47_reel_style.py list
+  python3 47_reel_style.py assemble <plan.json> <montage.mp4>     (لقطات + انتقالات عدسة/خطوط/سحبة ← --plan للـapply)
   python3 47_reel_style.py apply <id|a+b|file.json> <in.mp4> <out.mp4>
         [--strength 0.8] [--cuts auto|none|2.9,5.2] [--handle @x] [--wa 98880043] [--no-end] [--no-mark]
         [--badge logo.png@<وقت القطعة>[@540,330,420]] …         (شعار ماركة بطلعة التوهّج، يتكرر)
@@ -327,11 +328,21 @@ def fbm(h, w, seed, octaves=5):
     return out / tot
 
 
-def zoom_frame(img, z, W, H):
-    if abs(z - 1) < 1e-3:
+def zoom_frame(img, z, W, H, deg=0.0):
+    """زوم (وميلان الأفق بالدرجات) حول نص الكادر."""
+    if abs(z - 1) < 1e-3 and abs(deg) < 1e-3:
         return img
     cx, cy = W / 2, H / 2
-    return img.transform((W, H), Image.AFFINE, (1 / z, 0, cx - cx / z, 0, 1 / z, cy - cy / z), resample=Image.BILINEAR)
+    s, th = 1 / z, math.radians(deg)
+    a, b, d, e = s * math.cos(th), s * math.sin(th), -s * math.sin(th), s * math.cos(th)
+    return img.transform((W, H), Image.AFFINE, (a, b, cx - a * cx - b * cy, d, e, cy - d * cx - e * cy),
+                         resample=Image.BILINEAR)
+
+
+def roll_zoom(deg, W, H):
+    """أقل زوم يخفي زوايا الكادر لما يميل بـdeg درجة."""
+    th = math.radians(abs(deg))
+    return max(math.cos(th) + H / W * math.sin(th), math.cos(th) + W / H * math.sin(th))
 
 
 def run_apply(spec, src, dst, args, only_times=None):
@@ -341,9 +352,16 @@ def run_apply(spec, src, dst, args, only_times=None):
     sample = list(frames(src, 160, int(160 * H / W) // 2 * 2, fps=max(0.2, min(2, 40 / max(dur, 1)))))
     M, o = build_grade(st, sample[:40], k)
 
+    plan = json.load(open(args['plan'])) if args.get('plan') else None   # من assemble: القطعات ونوع كل انتقال
+    trans = plan['trans'] if plan else []
     cuts_arg = args.get('cuts', 'auto')
-    cuts = [] if cuts_arg == 'none' else scene_cuts(src) if cuts_arg == 'auto' else [float(x) for x in cuts_arg.split(',')]
+    if plan:
+        cuts = [x['t'] for x in trans]
+    else:
+        cuts = [] if cuts_arg == 'none' else scene_cuts(src) if cuts_arg == 'auto' else [float(x) for x in cuts_arg.split(',')]
     bounds = [0.0] + sorted(cuts) + [dur]
+    hyp = math.hypot(W / 2, H / 2)
+    scan_mask = ((np.arange(H) % max(4, int(12 * W / 1080))) < max(2, int(5 * W / 1080))).astype(np.float32)[:, None, None]
     tr = st.get('transition', {})
     shot = st.get('shot')            # دخول اللقطة (غباش ← وضوح + زوم) — لو موجود يحل محل انتقال البلور القديم
     look = st.get('look', {})
@@ -418,13 +436,33 @@ def run_apply(spec, src, dst, args, only_times=None):
         s0, L = shot_of(t)
         lt = t - s0
         pil = Image.fromarray(img)
+        whip = None     # (قوة 0..1, اتجاه) لو احنا حول انتقال «سحبة»
+        for x in trans:
+            if x['type'] == 'whip' and abs(t - x['t']) < x.get('blur_len', 0.3) / 2:
+                whip = (1 - abs(t - x['t']) / (x.get('blur_len', 0.3) / 2), x.get('dir', 20), x.get('spin', 1))
         if shot:
             e = shot.get('entry', {})
             el = float(e.get('len', 0.45))
             z = 1 + (float(e.get('zoom', 1.0)) - 1) * (1 - ease(lt / el)) + float(shot.get('push', 0)) * min(1, lt / max(L, 0.1))
-            pil = zoom_frame(pil, z, W, H)
+            deg = 0.0
+            rl = shot.get('roll')
+            if rl:      # الأفق يميل ويرجع — كاميرا FPV
+                idx = bounds.index(s0)
+                deg = float(rl.get('amp', 3)) * math.sin(2 * math.pi * t / float(rl.get('period', 2.4)) + 1.9 * idx)
+            if whip:
+                deg += whip[0] * float(st.get('whip', {}).get('spin', 7)) * whip[2]
+                z += whip[0] * float(st.get('whip', {}).get('zoom', 0.08))
+            if rl or whip:
+                z *= roll_zoom(float(rl.get('amp', 3)) if rl else 0, W, H) if rl else 1
+                z = max(z, roll_zoom(deg, W, H))
+            pil = zoom_frame(pil, z, W, H, deg)
         f = np.asarray(pil, np.float32) / 255
         f = f @ M.T + o
+        if look.get('curve'):
+            f = (f - 0.5) * float(look['curve']) + 0.5 + float(look.get('lift', 0))
+        if look.get('sat'):
+            Yc = (f @ FWD[0])[..., None]
+            f = Yc + (f - Yc) * float(look['sat'])
         if lut is not None:
             Y = np.clip((f @ FWD[0] - 0.5) * con + 0.5, 0, 1)
             gm = lut[(Y * 255).astype(np.uint8)]
@@ -484,6 +522,42 @@ def run_apply(spec, src, dst, args, only_times=None):
                     out = Image.blend(out, s4.crop((ox, oy, ox + W, oy + H)), min(1.0, a * 1.2))
                 arr = np.asarray(out, np.float32)
                 out = Image.fromarray(np.clip(arr + (255 - arr) * 0.18 * a, 0, 255).astype(np.uint8))
+        if whip:        # غباش حركة باتجاه السحبة
+            a, ang = whip[0], math.radians(whip[1])
+            q = out.resize((W // 3, H // 3), Image.BILINEAR)
+            qa = np.asarray(q, np.float32)
+            R = float(st.get('whip', {}).get('blur', 150)) * sc_ / 3 * a
+            acc = np.zeros_like(qa)
+            for i_ in range(9):
+                s_ = (i_ / 8 - 0.5) * R
+                acc += np.roll(np.roll(qa, int(round(s_ * math.sin(ang))), 0), int(round(s_ * math.cos(ang))), 1)
+            mb = Image.fromarray((acc / 9).astype(np.uint8)).resize((W, H), Image.BILINEAR)
+            out = Image.blend(out, mb, min(1.0, a * 1.5))
+        for x in trans:
+            d_ = x.get('len', 0)
+            if x['type'] == 'stripes' and abs(t - x['t']) < d_ / 2 + 0.05:      # خطوط أفقية + ومضة
+                a = max(0.0, 1 - abs(t - x['t']) / (d_ / 2 + 0.05))
+                arr = np.asarray(out, np.float32)
+                arr = arr + (255 - arr) * 0.22 * a
+                arr = arr * (1 - scan_mask * 0.55 * a)
+                out = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+            if x['type'] == 'circle' and x['t'] - d_ / 2 <= t <= x['t'] + d_ / 2:  # حافة العدسة: زجاج + قوس قزح
+                q_ = (t - (x['t'] - d_ / 2)) / d_
+                Rr = (q_ ** 2) * hyp * 1.05
+                if 4 < Rr < hyp * 1.02:
+                    h2, w2 = H // 2, W // 2
+                    ov = Image.new('RGBA', (w2, h2), (0, 0, 0, 0))
+                    dr = ImageDraw.Draw(ov)
+                    r2, th_ = Rr / 2, max(3, int(W * 0.022 / 2))
+                    cx2, cy2 = w2 / 2, h2 / 2
+                    dr.ellipse([cx2 - r2 - th_ * 1.6, cy2 - r2 - th_ * 1.6, cx2 + r2 + th_ * 1.6, cy2 + r2 + th_ * 1.6], outline=(0, 0, 0, 150), width=th_ * 2)
+                    dr.ellipse([cx2 - r2 - th_ * 0.6, cy2 - r2 - th_ * 0.6, cx2 + r2 + th_ * 0.6, cy2 + r2 + th_ * 0.6], outline=(255, 70, 60, 130), width=max(2, th_ // 2))
+                    dr.ellipse([cx2 - r2, cy2 - r2, cx2 + r2, cy2 + r2], outline=(255, 255, 255, 210), width=max(2, th_ // 2))
+                    dr.ellipse([cx2 - r2 + th_ * 0.6, cy2 - r2 + th_ * 0.6, cx2 + r2 - th_ * 0.6, cy2 + r2 - th_ * 0.6], outline=(70, 140, 255, 130), width=max(2, th_ // 2))
+                    ov = ov.filter(ImageFilter.GaussianBlur(max(1.5, th_ * 0.45))).resize((W, H), Image.BILINEAR)
+                    out = out.convert('RGBA')
+                    out.alpha_composite(ov)
+                    out = out.convert('RGB')
         out = out.convert('RGBA')
         for (t0, t1, x, y, hal, body) in badges:
             if t0 <= t < t1:
@@ -547,6 +621,50 @@ def run_apply(spec, src, dst, args, only_times=None):
     print(f'✅ «{st.get("title", spec)}» ← {dst}  ({n} فريم · قوة اللون {k})')
 
 
+XF_EXPR = {   # انتقالات تخلط اللقطتين (xfade · P من 1 إلى 0)
+    'circle': "if(lte(hypot(X-W/2,Y-H/2),(1-P)*(1-P)*hypot(W/2,H/2)*1.05),B,A)",   # عدسة تكبر من النص
+    'stripes': "if(lt(mod(Y,24),24*(1-P)),B,A)",                                    # خطوط أفقية تتسع
+}
+
+
+def assemble(plan_path, out):
+    """يركّب اللقطات بانتقالات الستايل. plan.json:
+    {"fps":30, "size":[1080,1920],
+     "shots":[{"src":"a.mp4","in":0.5,"dur":1.14,"speed":1.0}, …],
+     "trans":[{"type":"circle|stripes|whip|cut","len":0.4,"dir":20,"spin":1}, …]}   ← وحدة بين كل لقطتين
+    القطعة i بنص الانتقال؛ اللقطة تاخذ نص طول الانتقال من قبل ومن بعد. يكتب <out>.plan.json للـapply --plan."""
+    P = json.load(open(plan_path))
+    fps, (W, H) = P.get('fps', 30), P.get('size', [1080, 1920])
+    shots, trans = P['shots'], P['trans']
+    if len(trans) != len(shots) - 1:
+        sys.exit('⛔ trans لازم = عدد اللقطات - 1')
+    dl = [0.0] + [(t_.get('len', 0.35) if t_['type'] in XF_EXPR else 2 / fps) for t_ in trans] + [0.0]
+    args, fc, cuts, c = [], [], [], 0.0
+    for i, s in enumerate(shots):
+        pre, post = dl[i] / 2, dl[i + 1] / 2
+        sp = float(s.get('speed', 1.0))
+        ln = pre + s['dur'] + post
+        start = max(0.0, s['in'] - pre * sp)
+        args += ['-i', s['src']]
+        fc.append(f"[{i}:v]trim=start={start:.4f},setpts=(PTS-STARTPTS)/{sp},fps={fps},scale={W}:{H},setsar=1,"
+                  f"tpad=stop_mode=clone:stop_duration=2,trim=end_frame={round(ln * fps)},setpts=PTS-STARTPTS[v{i}]")
+        if i:
+            cuts.append(round(c, 4))
+        c += s['dur']
+    last = 'v0'
+    for i, t_ in enumerate(trans):
+        d, off = dl[i + 1], cuts[i] - dl[i + 1] / 2
+        kind = f"custom:expr='{XF_EXPR[t_['type']]}'" if t_['type'] in XF_EXPR else 'fade'
+        fc.append(f"[{last}][v{i + 1}]xfade=transition={kind}:duration={d:.4f}:offset={off:.4f}[x{i + 1}]")
+        last = f'x{i + 1}'
+    sh(['ffmpeg', '-v', 'error', '-y', *args, '-filter_complex', ';'.join(fc), '-map', f'[{last}]',
+        '-c:v', 'libx264', '-crf', '15', '-preset', 'fast', '-pix_fmt', 'yuv420p', out])
+    meta = {'dur': round(c, 4), 'trans': [dict(t_, t=cuts[i], len=dl[i + 1] if t_['type'] in XF_EXPR else t_.get('len', 0.3))
+                                          for i, t_ in enumerate(trans)]}
+    json.dump(meta, open(out + '.plan.json', 'w'), ensure_ascii=False, indent=1)
+    print(f'✅ {out} · {c:.2f} ث · {len(shots)} لقطة · {", ".join(t_["type"] for t_ in trans)}\n   ← apply … --plan {out}.plan.json')
+
+
 def parse_opts(argv):
     o = {'badges': []}
     i = 0
@@ -574,6 +692,8 @@ def main():
         list_bank()
     elif cmd == 'apply' and len(a) >= 4:
         run_apply(a[1], a[2], a[3], parse_opts(a[4:]))
+    elif cmd == 'assemble' and len(a) >= 3:
+        assemble(a[1], a[2])
     elif cmd == 'preview' and len(a) >= 4:
         o = parse_opts(a[4:])
         dur = probe(a[2])[3]

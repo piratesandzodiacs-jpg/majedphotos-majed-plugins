@@ -62,6 +62,17 @@ python3 scripts/47_reel_style.py apply golden-desert <work>/montage.mp4 <work>/s
 **الختام:** آخر `end.len` ثواني من الفيديو تتعتّم وتطلع الأيقونة واليوزر وسطر الواتساب.
 خلّ آخر لقطة بالمونتاج طويلة بقدرها (مثال 4 ث). كرت الختام الكامل (`theme.outro`) لفيديوهات الكلام بس.
 
+### انتقالات تخلط لقطتين (عدسة · خطوط · سحبة) ← `assemble` بدل المونتاج العادي
+لو الريل فيه انتقال تبين فيه اللقطتين مع بعض (دائرة تكبر واللقطة الجاية داخلها، خطوط أفقية…)، ركّب بـ:
+```bash
+python3 scripts/47_reel_style.py assemble plan.json <work>/montage.mp4      # يكتب montage.mp4.plan.json
+python3 scripts/47_reel_style.py apply fpv-track <work>/montage.mp4 <work>/styled.mp4 --plan <work>/montage.mp4.plan.json
+```
+`plan.json`: `shots` = `{src, in, dur, speed}` (المدة على النبضة) · `trans` = وحدة بين كل لقطتين:
+`circle` (عدسة زجاج بحافة قوس قزح) · `stripes` (خطوط + ومضة) · `whip` (غباش حركة باتجاه `dir` ولفّة `spin` ±1) · `cut`.
+الستايل يتحكم بالباقي: `shot.roll` (ميلان الأفق ±درجات — الزوم يزيد لحاله حتى ما تبين الزوايا) · `shot.push` · `whip.{spin,zoom,blur}` · `look.{curve,sat,lift}`.
+القطعة بنص الانتقال — خلّها على النبضة. ابدأ الصوت من نبضة (`atrim`) لو مقدمته طويلة.
+
 ## 5) الصوت والتسليم
 ```bash
 bash scripts/06b_master.sh <work> <work>/styled.mp4 <work>/final.mp4
@@ -77,3 +88,4 @@ bash scripts/06b_master.sh <work> <work>/styled.mp4 <work>/final.mp4
 | id | الاسم | من | يتميّز بـ |
 |---|---|---|---|
 | `golden-desert` | ذهبي صحراوي | ريل تأجير سيارات فخمة (ديسمبر 2026) | ساعة ذهبية دافية، قطع ~1.25 ث على 80 BPM، تغبيش بين اللقطات، شعار الماركة بهالة فوق السيارة، ختام معتم بأيقونة الحساب |
+| `fpv-track` | حلبة FPV | ريل بورشه على حلبة (Pinterest، ديسمبر 2026) | كاميرا واطية والأفق يميل، تباين عالي وأسود عميق، انتقالات عدسة/خطوط/سحبة بالتناوب، قص نبضة-نبضتين، بلا نص ولا ختام — يحتاج `assemble` |
