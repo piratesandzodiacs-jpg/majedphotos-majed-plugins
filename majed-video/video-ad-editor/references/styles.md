@@ -8,6 +8,8 @@
 | `motion/styles.js` | 17 ستايل (توكنز) + السطوح والكروت والملصقات والتواقيع · `STYLES.make(spec)` |
 | `motion/styles/catalog.json` | مولّد منه (`node motion/styles.js --catalog`) — يقراه `35_moves.py` |
 
+> عجبه ستايل ريل (لون، إيقاع، انتقالات، ختام) ويبي ينسخ أسلوبه؟ ← `references/reel-styles.md` (سكل `style-from-reel`).
+
 ## 1) الستايل يجي مع لوحة الفيديو
 
 `python3 scripts/35_moves.py plan …` يطلّع الحين **`style`** مع العائلة والحركات (اختيار يناسب العائلة واللحظات، وما يتكرر ورا بعض، وثلث الفيديوهات تطلع **دمج** `a+b`).
