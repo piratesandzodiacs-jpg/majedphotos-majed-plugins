@@ -17,8 +17,8 @@ ORDER="6443,5677,6442,5780,6443,6441,6443,\
 6440,6440,6440,6440,6440,\
 6443,6442,6443,5780,6443"
 
-# --extend-bars 1: the bar before the end card plays twice, so the whole song runs under the
-# end card and its own ending lands as the video ends (no silent tail)
-python3 clean.py --clips "$CLIPS" --audio audio/ferrari-phonk.m4a --length 13 --extend-bars 1 \
-  --order "$ORDER" --out out/reel-clean.mp4
+# end card: 5.5 s over the blurred shop (6442); the music keeps the last bar looping and fades out
+# (--loop-end leaves out the song's own ending: a stop and one stray hit)
+python3 clean.py --clips "$CLIPS" --audio audio/ferrari-phonk.m4a --length 13 --end 5.5 --loop-end \
+  --end-bg 6442 --order "$ORDER" --out out/reel-clean.mp4
 python3 kinetic.py "${2:-en}"   # en (default) or ar

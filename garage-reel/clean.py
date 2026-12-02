@@ -84,6 +84,37 @@ def extend_song(audio, start, at, bars, beat, out):
     return len(z) / sr
 
 
+def loop_song(audio, start, at, beat, length, out, fade=1.4):
+    """Play the song to `at`, then loop the bar just before it for `length` s and fade out.
+    Leaves out the song's own ending (here: a stop and one stray hit that sounded odd on the end card)."""
+    sr = 44100
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', audio, '-ac', '2', '-ar', str(sr), '-f', 'f32le', '-'],
+                         capture_output=True, check=True).stdout
+    y = np.frombuffer(raw, np.float32).reshape(-1, 2)
+    X = int(round((start + at) * sr)); L = int(round(4 * beat * sr)); R = X - L
+    cf = int(0.012 * sr)
+    r = np.linspace(0, 1, cf, dtype=np.float32)[:, None]
+    bar_ = y[R:X].copy()  # every joint goes from the end of this bar back to its start
+    bar_[:cf] = y[X:X + cf] * np.cos(r * np.pi / 2) + y[R:R + cf] * np.sin(r * np.pi / 2)
+    need = int(round(length * sr))
+    tail = np.concatenate([bar_] * (need // len(bar_) + 1))[:need]
+    nf = int(fade * sr)
+    tail[-nf:] *= np.linspace(1, 0, nf, dtype=np.float32)[:, None] ** 2
+    z = np.concatenate([y[:X], tail])
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(sr), '-ac', '2', '-i', '-', out],
+                   input=z.astype(np.float32).tobytes(), check=True)
+
+
+def end_background(src, secs, out):
+    """End-card background from a shop clip: slowed, blurred, darkened, so the type reads on it."""
+    n = int(round(secs * FPS))
+    d = duration(src)
+    vf = ('scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setpts=%.3f*PTS,fps=%d,'
+          'gblur=sigma=12,eq=brightness=-0.06:saturation=0.75,setsar=1') % (W, H, W, H, max(1.0, secs / (d - 0.1)), FPS)
+    run(['ffmpeg', '-v', 'error', '-y', '-i', src, '-frames:v', str(n), '-vf', vf, '-an',
+         '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p', '-r', str(FPS), out])
+
+
 # ---------------- shot picking ----------------
 def clip_scores(path, step=0.25):
     """Sharpness per sampled time (higher = crisper, less motion blur)."""
@@ -193,6 +224,9 @@ def main():
     ap.add_argument('--extend-bars', type=int, default=0,
                     help='repeat this many bars under the end card so the whole song plays and ends with the video '
                          '(the end card then lasts until the song ends; --end is ignored)')
+    ap.add_argument('--loop-end', action='store_true',
+                    help='under the end card, loop the bar before it and fade out (leaves out the song\'s own ending)')
+    ap.add_argument('--end-bg', help='clip-name fragment: blurred shop footage behind the end card instead of black')
     ap.add_argument('--out', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'out/reel-clean.mp4'))
     a = ap.parse_args()
 
@@ -214,7 +248,11 @@ def main():
         if b > burst_end - 1e-3 and b < a.length: cuts.append(float(b))
     end_at = float(bt[np.argmin(np.abs(bt - a.length))])
     audio = a.audio
-    if a.extend_bars:
+    if a.loop_end:
+        audio = os.path.join(tempfile.mkdtemp(), 'song.wav')
+        loop_song(a.audio, a.audio_start, end_at, beat, a.end, audio)
+        print('end card %.2fs: the last bar loops and fades out' % a.end)
+    elif a.extend_bars:
         audio = os.path.join(tempfile.mkdtemp(), 'song.wav')
         song_len = extend_song(a.audio, a.audio_start, end_at, a.extend_bars, beat, audio)
         a.end = song_len - a.audio_start - end_at
@@ -243,12 +281,19 @@ def main():
         json.dump({'cuts': [round(float(c), 3) for c in cuts], 'beat': round(beat, 4),
                    'burst_end': round(float(burst_end), 3), 'end': round(end_at, 3),
                    'clips': [os.path.basename(s[0]) for s in shots]}, f, indent=1)
-    ec = os.path.join(tmp, 'end.mp4'); end_card(a.logo, a.handle, a.phone, a.end, ec, tmp); parts.append(ec)
+    ec = os.path.join(tmp, 'end.mp4')
+    if a.end_bg:
+        hit = [c for c in clips if a.end_bg in os.path.basename(c)]
+        assert hit, 'no clip matches --end-bg %r' % a.end_bg
+        end_background(hit[0], int(a.end * FPS) / FPS, ec)
+    else:
+        end_card(a.logo, a.handle, a.phone, a.end, ec, tmp)
+    parts.append(ec)
     with open(os.path.join(tmp, 'list.txt'), 'w') as f:
         f.writelines("file '%s'\n" % p for p in parts)
     total = (fb[-1] + int(a.end * FPS)) / FPS
     # an extended song ends on its own; otherwise fade out the last 1.2 s
-    fade = '' if a.extend_bars else ',afade=t=out:st=%.3f:d=1.2' % (total - 1.2)
+    fade = '' if (a.extend_bars or a.loop_end) else ',afade=t=out:st=%.3f:d=1.2' % (total - 1.2)
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     run(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', os.path.join(tmp, 'list.txt'),
          '-ss', str(a.audio_start), '-i', audio, '-map', '0:v', '-map', '1:a', '-t', '%.3f' % total,

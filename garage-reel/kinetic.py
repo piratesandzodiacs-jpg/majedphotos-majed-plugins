@@ -360,12 +360,10 @@ def overlay(t):
         slam(c, big, 540, 1200, fit(big, 190, 1000, 900), 1000, t, f0, out=END)
         gold_box(c, small, 540, 1292, 64, 900, t, cut(15), align='c', out=END - 0.16)
 
-    tag(c, HANDLE, t, B0, END)
-
-    # ---- end card (garage outro): logo, name, services, WhatsApp ----
+    # ---- end card (garage outro) over blurred shop footage: logo, name, services, WhatsApp ----
     if t >= END:
         e, B = END, BEAT
-        ImageDraw.Draw(c).rectangle((0, 0, W, H), fill=BG + (255,))
+        c.alpha_composite(end_dim())
         lg = logo(600); s = 1.12 - 0.12 * eo((t - e) / 0.35)
         im = fade(lg.resize((int(lg.width * s), int(lg.height * s)), Image.LANCZOS), min(1.0, (t - e) / 0.2))
         comp(c, im, 540 - im.width / 2, 480 - im.height / 2)
@@ -377,13 +375,18 @@ def overlay(t):
             cx = 540 + (first_side if col == 0 else -first_side) * 185
             chip(c, txt, cx, 868 + row * 88, t, e + (1.0 + 0.25 * i) * B)
         rise(c, T['cta'], 540, 1180, fit(T['cta'], 108, 1000, 940), 1000, t, e + 2.25 * B, INK, align='c')
-        gold_box(c, PHONE, 540, 1222, 86, 1000, t, e + 2.75 * B, align='c', pad=(46, 10), pulse=HIT)
-        wipe(c, T['sub'], 540, 1412, fit(T['sub'], 40, 600, 940), 600, t, e + 3.25 * B, MUT, align='c')
-        if t >= e + 3.6 * B:
-            f = ImageFont.truetype(MONO_F, 30); w = f.getlength(HANDLE)
-            n = min(len(HANDLE), int((t - e - 3.6 * B) / 0.016) + 1)
-            ImageDraw.Draw(c).text((540 - w / 2, 1460), HANDLE[:n], font=f, fill=MUT)
+        gold_box(c, PHONE, 540, 1222, 86, 1000, t, e + 2.75 * B, align='c', pad=(46, 10))
+        wipe(c, T['sub'], 540, 1412, fit(T['sub'], 40, 600, 940), 600, t, e + 3.25 * B, INK, align='c')
     return c
+
+
+@lru_cache(maxsize=1)
+def end_dim():
+    """Darkens the blurred shop behind the end card: heavier in the middle where the type sits."""
+    yy = np.arange(H, dtype=np.float32)[:, None]
+    a = 150 + 70 * np.exp(-((yy - 950) / 520) ** 2) * np.ones((1, W), np.float32)
+    im = Image.new('RGBA', (W, H), BG + (255,)); im.putalpha(Image.fromarray(a.astype(np.uint8)))
+    return im
 
 
 def frames(path):
