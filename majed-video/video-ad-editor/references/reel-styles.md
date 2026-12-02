@@ -91,6 +91,16 @@ python3 scripts/47_reel_style.py apply fpv-track <work>/montage.mp4 <work>/style
 | الشعار يطلع من غباش مع وضوح الكادر ويروح بغباش | `badge.delay/in/out/blur` |
 مكان المصابيح والقصّ: `45_plate_cover.py grid <montage.mp4> <t>` بوقت بداية اللقطة **بالمونتاج نفسه**.
 
+### ختام الكراج فوق فيديو متحرك — `scripts/48_endcard.py`
+مشهد الشعار (نص دائري يلف BODYWORK ✦ PAINT ✦ CHASSIS ✦ DETAILING + «Follow for more») ثم «Contact us» (أيقونة تنبض،
+شريط أحمر يتحرك CALL ✦ WHATSAPP، 3 أرقام تنزلق، السطرين، العنوان) — **الخلفية فيديو** مو لون ثابت (طلب صاحب الكراج).
+```bash
+# خلفيات بطيئة من ملفات 4K الأصلية (60fps ← نص السرعة ناعم) — -t قبل -i
+ffmpeg -ss 1.0 -t 0.97 -i <clip.mov> -vf "setpts=2*PTS,fps=30,scale=1080:1920" -an bg_a.mp4
+python3 scripts/48_endcard.py endcard.json endcard.mp4      # الحقول بأول السكربت
+```
+يركب مكان الختام القديم: `trim=end_frame=<فريم القطعة>` + concat، والصوت الأصلي كما هو.
+
 ## 5) الصوت والتسليم
 ```bash
 bash scripts/06b_master.sh <work> <work>/styled.mp4 <work>/final.mp4
