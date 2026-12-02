@@ -9,6 +9,7 @@
         [--strength 0.8] [--cuts auto|none|2.9,5.2] [--handle @x] [--wa 98880043] [--no-end] [--no-mark]
         [--badge logo.png@<وقت القطعة>[@540,330,420]] …         (شعار ماركة بطلعة التوهّج، يتكرر)
         [--smoke 0,8.3] [--end-at 16.3]                         (دخان يمسح الكادر · بداية الختام)
+        [--natural]                                             (ألوان الفيديو الأصلية — الحركة والنقلات بس)
   python3 47_reel_style.py preview <id> <in.mp4> <out.jpg> [--at 1,4,8] [نفس خيارات apply]
 
 يأخذ الأسلوب بس: لا يقص من الريل الأصلي ولا يستخدم شعاراته ولا موسيقاه.
@@ -468,6 +469,12 @@ def roll_zoom(deg, W, H):
 def run_apply(spec, src, dst, args, only_times=None):
     st = load_style(spec)
     W, H, fps, dur = probe(src)
+    if args.get('natural'):     # ألوان الفيديو الطبيعية: بلا تلوين ولا ضباب ولا توهّج ولا فينيت — الحركة والنقلات بس
+        st = json.loads(json.dumps(st))
+        st['look'], st['post'] = {}, {'vignette': 0, 'grain': 0}
+        if st.get('shot', {}).get('entry'):
+            st['shot']['entry']['lift_color'] = '#FFFFFF'
+        args['strength'] = 0
     k = float(args.get('strength', st['grade'].get('strength', 0.8)))
     sample = list(frames(src, 160, int(160 * H / W) // 2 * 2, fps=max(0.2, min(2, 40 / max(dur, 1)))))
     M, o = build_grade(st, sample[:40], k)
@@ -806,7 +813,7 @@ def parse_opts(argv):
         a = argv[i]
         if a == '--badge':
             o['badges'].append(argv[i + 1]); i += 2
-        elif a in ('--no-end', '--no-mark'):
+        elif a in ('--no-end', '--no-mark', '--natural'):
             o[a[2:].replace('-', '_')] = True; i += 1
         elif a.startswith('--') and i + 1 < len(argv):
             o[a[2:].replace('-', '_')] = argv[i + 1]; i += 2
