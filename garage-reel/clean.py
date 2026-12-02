@@ -170,10 +170,9 @@ def main():
     for b in bt:
         if b > burst_end - 1e-3 and b < a.length: cuts.append(float(b))
     end_at = float(bt[np.argmin(np.abs(bt - a.length))])
-    left = duration(a.audio) - a.audio_start - end_at  # the end card can't outlast the song
-    if left < a.end:
-        print('end card shortened to %.2fs (song ends)' % left)
-        a.end = max(1.0, left)
+    left = duration(a.audio) - a.audio_start - end_at
+    if left < a.end:  # like the reference reel: the end card holds on in silence after the song
+        print('song ends %.2fs into the end card; padding the rest with silence' % left)
     cuts = sorted(set(round(c, 3) for c in cuts if c < end_at - 0.15)) + [end_at]
     lengths = np.diff(cuts)
     print('%d shots, end card at %.2fs' % (len(lengths), end_at))
@@ -201,7 +200,7 @@ def main():
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     run(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', os.path.join(tmp, 'list.txt'),
          '-ss', str(a.audio_start), '-i', a.audio, '-map', '0:v', '-map', '1:a', '-t', '%.3f' % total,
-         '-af', 'afade=t=out:st=%.3f:d=1.2' % (total - 1.2), '-c:v', 'libx264', '-preset', 'slow', '-crf', '17',
+         '-af', 'apad,afade=t=out:st=%.3f:d=1.2' % (total - 1.2), '-c:v', 'libx264', '-preset', 'slow', '-crf', '17',
          '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', a.out])
     shutil.rmtree(tmp)
     print('done', a.out, '%.2fs' % total)

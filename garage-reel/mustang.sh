@@ -10,13 +10,13 @@ CLIPS="${1:?folder with the six Mustang clips}"
 #   01 TEARDOWN   : 5677 hood up / wheel off, 6441 door open / front stripped
 #   02 FRONT END  : 5780 + 6442, bumper off
 #   03 PAINT BOOTH: 6440 x5 (chronological jump cuts)
-#   finale 5      : tail lights between front views, "PART 2"
+#   finale 5      : tail lights between front views, "the result in part 2"
 ORDER="6443,5677,6442,5780,6443,6441,6443,\
 5677,6441,5677,6441,\
 5780,6442,5780,6442,5780,\
 6440,6440,6440,6440,6440,\
 6443,6442,6443,5780,6443"
 
-python3 clean.py --clips "$CLIPS" --audio audio/ferrari-phonk.m4a --length 13 --end 4 \
+python3 clean.py --clips "$CLIPS" --audio audio/ferrari-phonk.m4a --length 13 --end 4.6 \
   --order "$ORDER" --out out/reel-clean.mp4
 python3 kinetic.py
