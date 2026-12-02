@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """ستايل من ريل — يقرا أسلوب ريل عجبك (لون، إيقاع، انتقالات، ختام) ويحفظه بالبنك ويطبّقه على فيديوك.
 
+  python3 47_reel_style.py breakdown <reel.mp4> <work> [--per-sec 10]  ⛔ أول خطوة: شريط لكل ثانية + timeline.md
   python3 47_reel_style.py analyze <reel.mp4> <work>             → <work>/reel-style/{sheet.jpg,draft.json}
   python3 47_reel_style.py save <draft.json> <id>                → reel-styles/<id>.json (بنك الستايلات)
   python3 47_reel_style.py list
@@ -177,6 +178,105 @@ def analyze(reel, work):
     print(f'🔀 الانتقال: {trans} (بلور عند {blur_n} · فلاش عند {flash_n} من {len(body_cuts)})'
           + (f' · ختام من {end_at} ث' if end_at else ''))
     print(f'🖼  {sheet}\n📝 {path}  ← كمّل id/title/desc/signatures بعد ما تقرا الورقة، ثم save')
+
+
+# ---------- breakdown: تفريغ الريل ثانية بثانية ----------
+def breakdown(reel, work, per_sec=10):
+    """كل ثانية بالريل: شريط فريمات بوقتها + قياس (قطعات، حركة الكاميرا، غباش، ومضة) + جدول يتعبّى بالوصف."""
+    import cv2
+    out = os.path.join(work, 'breakdown')
+    os.makedirs(out, exist_ok=True)
+    W, H, fps, dur = probe(reel)
+    cuts = scene_cuts(reel, 0.22)
+    aw = 270
+    ah = int(aw * H / W) // 2 * 2
+    fr = list(frames(reel, aw, ah))                       # كل فريم (للقياس)
+    n = len(fr)
+    ts = [i / fps for i in range(n)]
+    gray = [cv2.cvtColor(f, cv2.COLOR_RGB2GRAY) for f in fr]
+    sharp = [float(cv2.Laplacian(g, cv2.CV_32F).var()) for g in gray]
+    bright = [float(g.mean()) for g in gray]
+    ms, mb = float(np.median(sharp)), float(np.median(bright))
+    mot = [(0.0, 0.0, 0.0, 0.0)]                          # (zoom لوغ, دوران°, tx%, ty%) بين كل فريمين
+    for i in range(1, n):
+        if any(abs(ts[i] - c) < 1.5 / fps for c in cuts):
+            mot.append((0.0, 0.0, 0.0, 0.0)); continue
+        p = cv2.goodFeaturesToTrack(gray[i - 1], 200, 0.01, 6)
+        if p is None or len(p) < 8:
+            mot.append((0.0, 0.0, 0.0, 0.0)); continue
+        q, st_, _ = cv2.calcOpticalFlowPyrLK(gray[i - 1], gray[i], p, None)
+        ok = st_.ravel() == 1
+        M_, inl = cv2.estimateAffinePartial2D(p[ok], q[ok], ransacReprojThreshold=2.0) if ok.sum() >= 8 else (None, None)
+        if M_ is None or inl is None or inl.sum() < 0.35 * ok.sum():
+            mot.append((0.0, 0.0, 0.0, 0.0)); continue
+        s = math.hypot(M_[0, 0], M_[1, 0])
+        rot = math.degrees(math.atan2(M_[1, 0], M_[0, 0]))
+        if abs(math.log(max(s, 1e-3))) > 0.06 or abs(rot) > 3 or abs(M_[0, 2]) > aw * 0.15:   # قراءة غير منطقية (انتقال/غباش)
+            mot.append((0.0, 0.0, 0.0, 0.0)); continue
+        mot.append((math.log(s), rot, M_[0, 2] / aw * 100, M_[1, 2] / ah * 100))
+    # انتقال تدريجي (دخان، مزج، تلاشي): الفريم ما يشبه اللي قبله بـ0.2 ث — وما هو قطع حاد
+    tiny = [cv2.resize(g, (27, 48)).astype(np.float32).ravel() for g in gray]
+    lag = max(2, int(round(fps * 0.2)))
+    soft = []
+    for i in range(lag, n):
+        a_, b_ = tiny[i] - tiny[i].mean(), tiny[i - lag] - tiny[i - lag].mean()
+        cor = float(a_ @ b_ / (np.linalg.norm(a_) * np.linalg.norm(b_) + 1e-6))
+        if cor < 0.72 and not any(ts[i - lag] - 0.05 <= c <= ts[i] + 0.05 for c in cuts):
+            soft.append(ts[i])
+    roll_b = [float(np.median(bright[max(0, i - int(fps)):i + int(fps)])) for i in range(n)]
+    rows = []
+    nsec = int(math.ceil(dur - 1e-3))
+    for s in range(nsec):
+        idx = [i for i in range(n) if s <= ts[i] < s + 1]
+        if not idx:
+            continue
+        z = sum(mot[i][0] for i in idx) * 100
+        rot = sum(mot[i][1] for i in idx)
+        tx = sum(mot[i][2] for i in idx)
+        ty = sum(mot[i][3] for i in idx)
+        cam = []
+        if z > 3: cam.append(f'زوم داخل {z:.0f}%')
+        if z < -3: cam.append(f'زوم خارج {-z:.0f}%')
+        if abs(tx) > 8: cam.append(f'بان {"يمين" if tx < 0 else "يسار"} {abs(tx):.0f}%')
+        if abs(ty) > 8: cam.append(f'تلت {"فوق" if ty > 0 else "تحت"} {abs(ty):.0f}%')
+        if abs(rot) > 2: cam.append(f'ميلان {rot:+.0f}°')
+        fx = []
+        bl = [ts[i] for i in idx if sharp[i] < 0.45 * ms]
+        if bl: fx.append(f'غباش {bl[0]:.2f}–{bl[-1]:.2f}')
+        fl = [ts[i] for i in idx if bright[i] > 1.25 * roll_b[i] and bright[i] - roll_b[i] > 18]
+        if fl: fx.append(f'ومضة {fl[0]:.2f}')
+        dk = [ts[i] for i in idx if bright[i] < 0.7 * roll_b[i]]
+        if dk: fx.append(f'تعتيم {dk[0]:.2f}')
+        if bright[idx[0]] < 0.6 * mb and bright[idx[-1]] < 0.6 * mb: fx.append('كادر معتم (ختام؟)')
+        sf = [x for x in soft if s <= x < s + 1]
+        if sf: fx.append(f'انتقال تدريجي {sf[0]:.2f}–{sf[-1]:.2f}')
+        cs = [c for c in cuts if s <= c < s + 1]
+        # الشريط: per_sec فريم بوقتها
+        pick = [idx[min(len(idx) - 1, int(k * len(idx) / per_sec))] for k in range(per_sec)]
+        tiles = []
+        for i in pick:
+            im = Image.fromarray(fr[i]).copy()
+            d = ImageDraw.Draw(im)
+            d.rectangle([0, 0, 58, 20], fill=(0, 0, 0))
+            d.text((4, 3), f'{ts[i]:.2f}', fill=(255, 220, 0))
+            if any(abs(ts[i] - c) < 0.5 / fps + 1e-3 for c in cs):
+                d.rectangle([0, 0, aw - 1, ah - 1], outline=(255, 40, 40), width=4)   # فريم القطعة
+            tiles.append(im)
+        strip = Image.new('RGB', (aw * len(tiles), ah))
+        for k, im in enumerate(tiles):
+            strip.paste(im, (k * aw, 0))
+        sp = os.path.join(out, f'sec_{s:02d}.jpg')
+        strip.save(sp, quality=82)
+        rows.append({'sec': s, 'cuts': [round(c, 2) for c in cs], 'camera': cam or ['ثابتة'], 'fx': fx, 'strip': sp, 'what': ''})
+    json.dump({'reel': reel, 'dur': round(dur, 2), 'fps': round(fps, 2), 'cuts': cuts, 'seconds': rows},
+              open(os.path.join(out, 'timeline.json'), 'w'), ensure_ascii=False, indent=1)
+    md = [f'# تفريغ الريل ثانية بثانية — {os.path.basename(reel)} · {dur:.1f} ث · {len(cuts)} قطعة', '',
+          '| ث | قطعات | الكاميرا | مؤثرات | شنو يصير (اكتبه بعد ما تشوف الشريط) |', '|---|---|---|---|---|']
+    for r in rows:
+        md.append(f"| {r['sec']}–{r['sec'] + 1} | {', '.join(map(str, r['cuts'])) or '—'} | {' · '.join(r['camera'])} | {' · '.join(r['fx']) or '—'} | |")
+    open(os.path.join(out, 'timeline.md'), 'w').write('\n'.join(md) + '\n')
+    print(f'✅ {len(rows)} ثانية · {len(cuts)} قطعة ← {out}/sec_XX.jpg + timeline.md')
+    print('   ⛔ افتح كل شريط (sec_00 … ) واكتب «شنو يصير» لكل ثانية قبل ما تخطط — القطعة = إطار أحمر')
 
 
 # ---------- البنك ----------
@@ -904,7 +1004,9 @@ def parse_opts(argv):
 def main():
     a = sys.argv[1:]
     cmd = a[0] if a else ''
-    if cmd == 'analyze' and len(a) >= 3:
+    if cmd == 'breakdown' and len(a) >= 3:
+        breakdown(a[1], a[2], int(parse_opts(a[3:]).get('per_sec', 10)))
+    elif cmd == 'analyze' and len(a) >= 3:
         analyze(a[1], a[2])
     elif cmd == 'save' and len(a) >= 3:
         save(a[1], a[2])
