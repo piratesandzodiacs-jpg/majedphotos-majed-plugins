@@ -60,13 +60,23 @@ def clip_scores(path, step=0.25):
     return d, np.array(sc), step
 
 
-def plan(clips, cut_lengths):
-    """Assign each cut a (clip, in-point): round-robin over clips, sharpest unused window each time."""
+def plan(clips, cut_lengths, order=None):
+    """Assign each cut a (clip, in-point): the --order sequence (else round-robin), sharpest unused window each time.
+    Runs of the same clip get their in-points in chronological order so they read as rhythmic jump cuts."""
     info = {c: clip_scores(c) for c in clips}
     used = {c: [] for c in clips}
+    seq = []
+    for i in range(len(cut_lengths)):
+        if order:
+            tok = order[i % len(order)]
+            hit = [c for c in clips if tok in os.path.basename(c)]
+            assert hit, 'no clip matches %r' % tok
+            seq.append(hit[0])
+        else:
+            seq.append(clips[i % len(clips)])
     shots = []
     for i, L in enumerate(cut_lengths):
-        c = clips[i % len(clips)]
+        c = seq[i]
         d, sc, step = info[c]
         best, bt = -1, 0.0
         for k in range(len(sc)):
@@ -80,13 +90,24 @@ def plan(clips, cut_lengths):
                 best, bt = win, t
         used[c].append(bt)
         shots.append((c, bt, L))
+    i = 0
+    while i < len(shots):
+        j = i
+        while j + 1 < len(shots) and shots[j + 1][0] == shots[i][0]:
+            j += 1
+        ins = sorted(s[1] for s in shots[i:j + 1])
+        for k in range(i, j + 1):
+            shots[k] = (shots[k][0], ins[k - i], shots[k][2])
+        i = j + 1
     return shots
 
 
 # ---------------- render ----------------
-def render_shot(src, t0, L, out, idx):
-    n = max(2, int(round(L * FPS)))
+def render_shot(src, t0, n, out, idx, punch=0.0):
+    """n = exact frame count of this shot (from absolute cut times, so cuts never drift off the beat)."""
+    n = max(2, n)
     z0, z1 = (1.00, 1.06) if idx % 2 == 0 else (1.07, 1.01)  # alternate push-in / pull-out
+    z0, z1 = z0 + punch, z1 + punch  # tighter framing when the same clip repeats
     vf = ('scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,'
           "zoompan=z='%f+(%f)*on/%d':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=%dx%d:fps=%d,"
           'eq=contrast=1.06:saturation=1.08,setsar=1') % (W, H, W, H, z0, z1 - z0, n, W, H, FPS)
@@ -128,6 +149,7 @@ def main():
     ap.add_argument('--logo'); ap.add_argument('--handle', default=''); ap.add_argument('--phone', default='')
     ap.add_argument('--length', type=float, default=13.0, help='seconds of footage before the end card')
     ap.add_argument('--end', type=float, default=4.0)
+    ap.add_argument('--order', help='comma list, one clip-name fragment per shot (cycles); default round-robin')
     ap.add_argument('--out', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'out/reel-clean.mp4'))
     a = ap.parse_args()
 
@@ -148,20 +170,34 @@ def main():
     for b in bt:
         if b > burst_end - 1e-3 and b < a.length: cuts.append(float(b))
     end_at = float(bt[np.argmin(np.abs(bt - a.length))])
+    left = duration(a.audio) - a.audio_start - end_at  # the end card can't outlast the song
+    if left < a.end:
+        print('end card shortened to %.2fs (song ends)' % left)
+        a.end = max(1.0, left)
     cuts = sorted(set(round(c, 3) for c in cuts if c < end_at - 0.15)) + [end_at]
     lengths = np.diff(cuts)
     print('%d shots, end card at %.2fs' % (len(lengths), end_at))
 
-    shots = plan(clips, lengths)
+    order = [s.strip() for s in a.order.split(',') if s.strip()] if a.order else None
+    shots = plan(clips, lengths, order)
     tmp = tempfile.mkdtemp()
     parts = []
+    fb = [int(round(c * FPS)) for c in cuts]  # frame index of every cut: rounding never accumulates
+    rep = 0
     for i, (src, t0, L) in enumerate(shots):
-        p = os.path.join(tmp, '%03d.mp4' % i); render_shot(src, t0, L, p, i); parts.append(p)
+        rep = rep + 1 if i and shots[i - 1][0] == src else 0
+        p = os.path.join(tmp, '%03d.mp4' % i)
+        render_shot(src, t0, fb[i + 1] - fb[i], p, i, punch=0.14 * (rep % 2)); parts.append(p)
         print('  %5.2fs  %-28s in %.2f  len %.2f' % (cuts[i], os.path.basename(src), t0, L))
+    # timing for overlays (kinetic.py): every cut, the end-card start, the beat
+    with open(os.path.splitext(a.out)[0] + '.json', 'w') as f:
+        json.dump({'cuts': [round(float(c), 3) for c in cuts], 'beat': round(beat, 4),
+                   'burst_end': round(float(burst_end), 3), 'end': round(end_at, 3),
+                   'clips': [os.path.basename(s[0]) for s in shots]}, f, indent=1)
     ec = os.path.join(tmp, 'end.mp4'); end_card(a.logo, a.handle, a.phone, a.end, ec, tmp); parts.append(ec)
     with open(os.path.join(tmp, 'list.txt'), 'w') as f:
         f.writelines("file '%s'\n" % p for p in parts)
-    total = end_at + a.end
+    total = (fb[-1] + int(a.end * FPS)) / FPS
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     run(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', os.path.join(tmp, 'list.txt'),
          '-ss', str(a.audio_start), '-i', a.audio, '-map', '0:v', '-map', '1:a', '-t', '%.3f' % total,
