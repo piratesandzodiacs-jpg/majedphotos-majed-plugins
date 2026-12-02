@@ -1,5 +1,8 @@
 node_modules/
 .env
 .env.*
+dist/
 __pycache__/
+*.pyc
 garage-reel/out/
+graphify-out/
