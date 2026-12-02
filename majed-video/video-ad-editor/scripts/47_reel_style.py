@@ -1,0 +1,474 @@
+#!/usr/bin/env python3
+"""ستايل من ريل — يقرا أسلوب ريل عجبك (لون، إيقاع، انتقالات، ختام) ويحفظه بالبنك ويطبّقه على فيديوك.
+
+  python3 47_reel_style.py analyze <reel.mp4> <work>             → <work>/reel-style/{sheet.jpg,draft.json}
+  python3 47_reel_style.py save <draft.json> <id>                → reel-styles/<id>.json (بنك الستايلات)
+  python3 47_reel_style.py list
+  python3 47_reel_style.py apply <id|a+b|file.json> <in.mp4> <out.mp4>
+        [--strength 0.8] [--cuts auto|none|2.9,5.2] [--handle @x] [--wa 98880043] [--no-end] [--no-mark]
+        [--badge logo.png@3.0[@540,330,420]] …                  (ملصق ماركة بطلعة التوهّج، يتكرر)
+  python3 47_reel_style.py preview <id> <in.mp4> <out.jpg> [--at 1,4,8] [نفس خيارات apply]
+
+يأخذ الأسلوب بس: لا يقص من الريل الأصلي ولا يستخدم شعاراته ولا موسيقاه.
+"""
+import json, math, os, subprocess, sys
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, features
+
+SKILL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BANK = os.path.join(SKILL, 'reel-styles')
+FONT_AR = os.path.join(SKILL, 'motion/fonts/Tajawal-Bold.ttf')
+RAQM = features.check('raqm')
+
+FWD = np.array([[0.299, 0.587, 0.114], [-0.168736, -0.331264, 0.5], [0.5, -0.418688, -0.081312]], np.float32)
+INV = np.linalg.inv(FWD).astype(np.float32)
+
+
+# ---------- أدوات ----------
+def sh(cmd, **kw):
+    return subprocess.run(cmd, check=True, capture_output=True, **kw)
+
+
+def probe(path):
+    j = json.loads(sh(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries',
+                       'stream=width,height,r_frame_rate:format=duration', '-of', 'json', path]).stdout)
+    s = j['streams'][0]
+    n, d = s['r_frame_rate'].split('/')
+    return int(s['width']), int(s['height']), float(n) / float(d), float(j['format']['duration'])
+
+
+def has_audio(path):
+    return bool(sh(['ffprobe', '-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index',
+                    '-of', 'csv=p=0', path]).stdout.strip())
+
+
+def frames(path, w, h, fps=None):
+    vf = f'fps={fps},scale={w}:{h}' if fps else f'scale={w}:{h}'
+    p = subprocess.Popen(['ffmpeg', '-v', 'error', '-i', path, '-vf', vf, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+                         stdout=subprocess.PIPE)
+    n = w * h * 3
+    while True:
+        b = p.stdout.read(n)
+        if len(b) < n:
+            break
+        yield np.frombuffer(b, np.uint8).reshape(h, w, 3)
+    p.wait()
+
+
+def scene_cuts(path, thr=0.25):
+    r = subprocess.run(['ffmpeg', '-v', 'error', '-i', path, '-an', '-vf',
+                        f"select='gt(scene,{thr})',metadata=print:file=-", '-f', 'null', '-'],
+                       capture_output=True, text=True)
+    out = [float(l.split('pts_time:')[1].split()[0]) for l in r.stdout.splitlines() if 'pts_time:' in l]
+    merged = []
+    for t in out:  # قطعتين أقرب من 0.2 ث = انتقال وحد
+        if not merged or t - merged[-1] > 0.2:
+            merged.append(round(t, 3))
+    return merged
+
+
+def hexc(c):
+    return '#%02X%02X%02X' % tuple(int(max(0, min(255, v))) for v in c)
+
+
+def ycc_stats(imgs):
+    px = np.concatenate([i.reshape(-1, 3) for i in imgs]).astype(np.float32) / 255
+    y = px @ FWD.T
+    return y.mean(0).tolist(), y.std(0).tolist()
+
+
+def ease(x):
+    x = min(max(x, 0.0), 1.0)
+    return 1 - (1 - x) ** 3
+
+
+# ---------- analyze ----------
+def analyze(reel, work):
+    out = os.path.join(work, 'reel-style')
+    os.makedirs(out, exist_ok=True)
+    W, H, fps, dur = probe(reel)
+    cuts = scene_cuts(reel)
+    # الختام: آخر لقطة لو طويلة (≥2.5 ث) وأغمق من الباقي = كرت ختام
+    small = list(frames(reel, 90, 160, fps=4))
+    ts = [i / 4 for i in range(len(small))]
+    luma = [float((f.astype(np.float32) @ FWD[0]).mean()) for f in small]
+    end_at = None
+    if cuts and dur - cuts[-1] >= 2.5:
+        tail = [l for t, l in zip(ts, luma) if t >= cuts[-1]]
+        body = [l for t, l in zip(ts, luma) if t < cuts[-1]]
+        if tail and body and np.median(tail) < 0.8 * np.median(body):
+            end_at = cuts[-1]
+    body_end = end_at or dur
+    body_imgs = [f for t, f in zip(ts, small) if t < body_end]
+    mu, sd = ycc_stats(body_imgs)
+
+    # لوحة الألوان (k-means بسيط)
+    px = np.concatenate([f.reshape(-1, 3) for f in body_imgs]).astype(np.float32)
+    rng = np.random.default_rng(0)
+    C = px[rng.choice(len(px), 6, replace=False)]
+    for _ in range(20):
+        lab = ((px[:, None] - C[None]) ** 2).sum(-1).argmin(1)
+        C = np.array([px[lab == k].mean(0) if (lab == k).any() else C[k] for k in range(6)])
+    cnt = np.bincount(lab, minlength=6)
+    palette = [{'hex': hexc(C[k]), 'share': round(float(cnt[k] / len(px)), 2)} for k in np.argsort(-cnt)]
+
+    # الإيقاع
+    body_cuts = [c for c in cuts if c < body_end]
+    edges = [0.0] + body_cuts + [body_end]
+    shots = [round(b - a, 2) for a, b in zip(edges, edges[1:]) if b - a > 0.05]
+    best = (0, None)
+    if len(body_cuts) >= 4:
+        for bpm in range(60, 181):
+            beat = 60 / bpm
+            ph = body_cuts[0] % beat
+            hit = sum(1 for c in body_cuts if min((c - ph) % beat, beat - (c - ph) % beat) < 0.07)
+            if hit > best[0] or (hit == best[0] and best[1] and abs(bpm - 100) < abs(best[1] - 100)):
+                best = (hit, bpm)
+    bpm = best[1] if best[0] >= 0.7 * max(1, len(body_cuts)) else None
+
+    # الانتقالات: حدّة الصورة حول كل قطعة (تغبيش = انتقال بلور) وإضاءة مفاجئة (فلاش)
+    sharp, bright = [], []
+    for f in frames(reel, 180, 320, fps=10):
+        g = f.astype(np.float32).mean(2)
+        sharp.append(float(np.abs(np.diff(g, axis=0)).mean() + np.abs(np.diff(g, axis=1)).mean()))
+        bright.append(float(g.mean()))
+    med_s, med_b = float(np.median(sharp)), float(np.median(bright))
+    blur_n = flash_n = 0
+    for c in body_cuts:
+        win = range(max(0, int(c * 10) - 3), min(len(sharp), int(c * 10) + 4))
+        if any(sharp[i] < 0.6 * med_s for i in win):
+            blur_n += 1
+        if any(bright[i] > 1.25 * med_b for i in win):
+            flash_n += 1
+    trans = 'blur' if blur_n >= len(body_cuts) / 3 else 'flash' if flash_n >= len(body_cuts) / 3 else 'cut'
+
+    # ورقة 15 فريم
+    sheet = os.path.join(out, 'sheet.jpg')
+    sh(['ffmpeg', '-v', 'error', '-y', '-i', reel, '-vf', f'fps=15/{dur:.3f},scale=360:-1,tile=5x3',
+        '-frames:v', '1', sheet])
+    sheet_times = [round((i + 0.5) * dur / 15, 1) for i in range(15)]
+    avg = round(float(np.mean(shots)), 2) if shots else None
+
+    draft = {
+        'id': '', 'title': '', 'desc': '',
+        'measured': {'size': [W, H], 'fps': round(fps, 2), 'dur': round(dur, 2), 'cuts': cuts,
+                     'shots': shots, 'avg_shot': avg, 'bpm_guess': bpm, 'end_at': end_at,
+                     'blur_cuts': blur_n, 'flash_cuts': flash_n, 'sheet': sheet, 'sheet_times': sheet_times},
+        'grade': {'ycc_mean': [round(v, 4) for v in mu], 'ycc_std': [round(v, 4) for v in sd], 'strength': 0.8},
+        'palette': palette,
+        'post': {'vignette': 0.2, 'grain': 0.015},
+        'pace': {'avg_shot': avg or 1.5, 'bpm': bpm,
+                 'montage_flags': f'--shot {avg or 1.5}' + (f' --bpm {bpm}' if bpm else '')},
+        'transition': {'kind': trans, 'len': 0.3, 'radius': 28},
+        'watermark': {'on': True, 'pos': [0.90, 0.24], 'icon': 'instagram', 'size': 0.045},
+        'badge': {'kind': 'glow-pop', 'in': 0.35, 'out': 0.25, 'halo': 0.55},
+        'end': {'kind': 'dim-icon', 'len': round(dur - end_at, 1) if end_at else 0, 'dim': 0.55, 'y': 0.82},
+        'signatures': ['← اقرأ sheet.jpg واكتب هني اللي يميّز الريل بكلمات'],
+    }
+    path = os.path.join(out, 'draft.json')
+    json.dump(draft, open(path, 'w'), ensure_ascii=False, indent=2)
+    print(f'📐 {W}×{H} · {dur:.1f} ث · {len(cuts)} قطعة · متوسط اللقطة {avg} ث'
+          + (f' · إيقاع ≈ {bpm} BPM' if bpm else ''))
+    print('🎨 ' + ' '.join(f'{p["hex"]}({p["share"]:.0%})' for p in palette))
+    print(f'🔀 الانتقال: {trans} (بلور عند {blur_n} · فلاش عند {flash_n} من {len(body_cuts)})'
+          + (f' · ختام من {end_at} ث' if end_at else ''))
+    print(f'🖼  {sheet}\n📝 {path}  ← كمّل id/title/desc/signatures بعد ما تقرا الورقة، ثم save')
+
+
+# ---------- البنك ----------
+def save(draft_path, sid):
+    d = json.load(open(draft_path))
+    d['id'] = sid
+    d['title'] = d.get('title') or sid
+    os.makedirs(BANK, exist_ok=True)
+    keep = {k: v for k, v in d.items() if k != 'measured'}
+    keep['measured'] = {k: d['measured'][k] for k in ('dur', 'avg_shot', 'bpm_guess', 'cuts') if k in d.get('measured', {})}
+    p = os.path.join(BANK, sid + '.json')
+    json.dump(keep, open(p, 'w'), ensure_ascii=False, indent=2)
+    print(f'✅ انحفظ «{keep["title"]}» ← {p}')
+
+
+def list_bank():
+    if not os.path.isdir(BANK):
+        return print('البنك فاضي.')
+    for f in sorted(os.listdir(BANK)):
+        if f.endswith('.json'):
+            d = json.load(open(os.path.join(BANK, f)))
+            print(f'{d["id"]:<18} {d.get("title", "")} — {d.get("desc", "")}')
+
+
+def load_style(spec):
+    if spec.endswith('.json') and os.path.exists(spec):
+        return json.load(open(spec))
+    ss = []
+    for p in spec.split('+'):
+        f = os.path.join(BANK, p + '.json')
+        if not os.path.exists(f):
+            sys.exit(f'⛔ ما لقيت ستايل «{p}» بالبنك. شوف: python3 47_reel_style.py list')
+        ss.append(json.load(open(f)))
+    if len(ss) == 1:
+        return ss[0]
+    a, b = ss[0], ss[1]   # دمج: اللون والملمس من A، والحركة والإيقاع والختام من B
+    m = json.loads(json.dumps(b))
+    m['grade'], m['post'], m['palette'] = a['grade'], a['post'], a.get('palette', [])
+    m['id'] = spec
+    m['title'] = f'{a.get("title", a["id"])} + {b.get("title", b["id"])}'
+    return m
+
+
+# ---------- الرسم ----------
+def font(size):
+    return ImageFont.truetype(FONT_AR, size, layout_engine=ImageFont.Layout.RAQM if RAQM else ImageFont.Layout.BASIC)
+
+
+def ig_glyph(s, gradient=False):
+    """أيقونة انستقرام بسيطة (مربع مدوّر + دائرة + نقطة) — تنرسم بالكود."""
+    m = Image.new('L', (s, s), 0)
+    d = ImageDraw.Draw(m)
+    w = max(2, round(s * 0.09))
+    d.rounded_rectangle([w / 2, w / 2, s - w / 2, s - w / 2], radius=s * 0.28, outline=255, width=w)
+    r = s * 0.22
+    d.ellipse([s / 2 - r, s / 2 - r, s / 2 + r, s / 2 + r], outline=255, width=w)
+    pr = s * 0.065
+    d.ellipse([s * 0.74 - pr, s * 0.26 - pr, s * 0.74 + pr, s * 0.26 + pr], fill=255)
+    if gradient:
+        yy, xx = np.mgrid[0:s, 0:s] / max(1, s - 1)
+        k = np.clip((xx + (1 - yy)) / 2, 0, 1)
+        stops = np.array([[254, 218, 117], [250, 126, 30], [214, 41, 118], [150, 47, 191], [79, 91, 213]], np.float32)
+        idx = k * (len(stops) - 1)
+        lo = np.floor(idx).astype(int).clip(0, len(stops) - 2)
+        f = (idx - lo)[..., None]
+        g = stops[lo] * (1 - f) + stops[lo + 1] * f
+        img = Image.fromarray(g.astype(np.uint8)).convert('RGBA')
+    else:
+        img = Image.new('RGBA', (s, s), (255, 255, 255, 255))
+    img.putalpha(m)
+    return img
+
+
+def text_img(txt, size, color=(255, 255, 255, 235)):
+    f = font(size)
+    l, t, r, b = f.getbbox(txt)
+    pad = size // 2
+    sz = (r - l + pad * 2, b - t + pad * 2)
+    shadow = Image.new('RGBA', sz, (0, 0, 0, 0))
+    ImageDraw.Draw(shadow).text((pad - l, pad - t + max(1, size // 14)), txt, font=f, fill=(0, 0, 0, 120))
+    im = shadow.filter(ImageFilter.GaussianBlur(max(1, size // 10)))
+    ImageDraw.Draw(im).text((pad - l, pad - t), txt, font=f, fill=color)
+    return im
+
+
+def paste(base, ov, cx, cy, alpha=1.0):
+    if alpha <= 0.01:
+        return
+    if alpha < 1:
+        ov = ov.copy()
+        ov.putalpha(ov.getchannel('A').point(lambda v: int(v * alpha)))
+    base.alpha_composite(ov, (int(cx - ov.width / 2), int(cy - ov.height / 2)))
+
+
+def badge_layers(logo_path, size):
+    """شعار + هالة بيضاء ناعمة وراه + ظل خفيف — مثل شعارات الماركات بالريل."""
+    lg = Image.open(logo_path).convert('RGBA')
+    lg.thumbnail((size, size), Image.LANCZOS)
+    pad = size // 2
+    cs = (lg.width + pad * 2, lg.height + pad * 2)
+    halo = Image.new('L', cs, 0)
+    ImageDraw.Draw(halo).ellipse([pad * 0.6, pad * 0.6, cs[0] - pad * 0.6, cs[1] - pad * 0.6], fill=255)
+    hal = Image.new('RGBA', cs, (255, 248, 238, 255))
+    hal.putalpha(halo.filter(ImageFilter.GaussianBlur(pad * 0.55)))
+    a = Image.new('L', cs, 0)
+    a.paste(lg.getchannel('A'), (pad + 4, pad + 8))
+    shd = Image.new('RGBA', cs, (40, 25, 10, 255))
+    shd.putalpha(a.point(lambda v: int(v * 0.55)).filter(ImageFilter.GaussianBlur(6)))
+    body = Image.new('RGBA', cs, (0, 0, 0, 0))
+    body.alpha_composite(shd)
+    body.alpha_composite(lg, (pad, pad))
+    return hal, body
+
+
+# ---------- apply ----------
+def build_grade(st, sample, k):
+    """نقل الألوان: متوسط وانتشار كل قناة (Y/Cb/Cr) من مقاطعك ← قيم الريل، بقوة k."""
+    mu_in, sd_in = ycc_stats(sample)
+    mu_ref, sd_ref = st['grade']['ycc_mean'], st['grade']['ycc_std']
+    s = np.clip(np.array(sd_ref) / np.maximum(np.array(sd_in), 1e-3), 0.6, 1.7)
+    shift = np.array(mu_ref) - s * np.array(mu_in)
+    M = INV @ np.diag(1 + k * (s - 1)).astype(np.float32) @ FWD
+    o = INV @ (k * shift).astype(np.float32)
+    return M.astype(np.float32), o.astype(np.float32)
+
+
+def run_apply(spec, src, dst, args, only_times=None):
+    st = load_style(spec)
+    W, H, fps, dur = probe(src)
+    k = float(args.get('strength', st['grade'].get('strength', 0.8)))
+    sample = list(frames(src, 160, int(160 * H / W) // 2 * 2, fps=max(0.2, min(2, 40 / max(dur, 1)))))
+    M, o = build_grade(st, sample[:40], k)
+
+    cuts_arg = args.get('cuts', 'auto')
+    cuts = [] if cuts_arg == 'none' else scene_cuts(src) if cuts_arg == 'auto' else [float(x) for x in cuts_arg.split(',')]
+    tr = st.get('transition', {})
+    end = st.get('end', {})
+    end_len = 0 if args.get('no_end') else float(end.get('len', 0) or 0)
+    end_at = dur - end_len if end_len else None
+    tr_len, tr_rad = float(tr.get('len', 0.3)), float(tr.get('radius', 28)) * W / 1080
+
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    rr = np.sqrt(((xx - W / 2) / (W / 2)) ** 2 + ((yy - H / 2) / (H / 2)) ** 2) / math.sqrt(2)
+    vig = (1 - float(st['post'].get('vignette', 0)) * np.clip((rr - 0.35) / 0.65, 0, 1) ** 1.6)[..., None].astype(np.float32)
+    del yy, xx, rr
+    grain = float(st['post'].get('grain', 0))
+    rng = np.random.default_rng(7)
+
+    handle = args.get('handle', '@repair_painting_cars')
+    wm = st.get('watermark', {})
+    mark = None
+    if wm.get('on') and not args.get('no_mark'):
+        s = int(W * wm.get('size', 0.045))
+        mark = (ig_glyph(s), text_img(handle.upper(), int(W * 0.02)), s)
+    end_icon_w = ig_glyph(int(W * 0.085))
+    end_icon_c = ig_glyph(int(W * 0.085), gradient=True)
+    end_handle = text_img(handle.upper(), int(W * 0.03))
+    wa = args.get('wa', '98880043')
+    # العربي بس لو المحرّك يشبك الحروف (raqm)، وإلا سطر لاتيني — ولا حرف عربي مقطّع
+    end_wa = text_img(f'واتساب ‎{wa}‎' if RAQM else f'WhatsApp {wa}', int(W * 0.034),
+                      color=(242, 195, 49, 255)) if wa else None
+
+    badges = []
+    for b in args.get('badges', []):
+        p = b.split('@')
+        t0 = float(p[1])
+        x, y, sz = (p[2].split(',') + [None] * 3)[:3] if len(p) > 2 else (None, None, None)
+        sz = int(sz or W * 0.4)
+        nxt = [c for c in cuts if c > t0 + 0.2]
+        t1 = min(nxt[0] if nxt else dur, end_at or dur)
+        hal, body = badge_layers(p[0], sz)
+        badges.append((t0, t1, int(x or W / 2), int(y or H * 0.17), hal, body))
+    bd = st.get('badge', {})
+
+    def render(img, t):
+        f = img.astype(np.float32) / 255
+        f = f @ M.T + o
+        f *= vig
+        if grain:
+            f += rng.normal(0, grain, (H, W, 1)).astype(np.float32)
+        if end_at is not None and t >= end_at:
+            d = ease((t - end_at) / 0.4) * float(end.get('dim', 0.55))
+            g = f.mean(2, keepdims=True)
+            f = (f * 0.75 + g * 0.25) * (1 - d)
+        out = Image.fromarray((np.clip(f, 0, 1) * 255).astype(np.uint8))
+        # الانتقال: يتغبّش ويضوي شوي حول القطعة (بلور) أو يضوي بس (فلاش)
+        if tr.get('kind') in ('blur', 'flash'):
+            near = min((abs(t - c) for c in cuts), default=9)
+            if near < tr_len / 2:
+                a = 1 - near / (tr_len / 2)
+                if tr['kind'] == 'blur':
+                    z = 1 + 0.04 * a
+                    sm = out.resize((W // 4, H // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(tr_rad * a / 4))
+                    sm = sm.resize((int(W * z), int(H * z)), Image.BILINEAR)
+                    ox, oy = (sm.width - W) // 2, (sm.height - H) // 2
+                    out = Image.blend(out, sm.crop((ox, oy, ox + W, oy + H)), min(1.0, a * 1.2))
+                arr = np.asarray(out, np.float32)
+                out = Image.fromarray(np.clip(arr + (255 - arr) * 0.18 * a, 0, 255).astype(np.uint8))
+        out = out.convert('RGBA')
+        for (t0, t1, x, y, hal, body) in badges:
+            if t0 <= t < t1:
+                kk = min(ease((t - t0) / bd.get('in', 0.35)), ease((t1 - t) / bd.get('out', 0.25)))
+                sc = 1.08 - 0.08 * kk
+                b2 = body.resize((int(body.width * sc), int(body.height * sc)), Image.LANCZOS)
+                if kk < 0.97:
+                    b2 = b2.filter(ImageFilter.GaussianBlur((1 - kk) * 14))
+                paste(out, hal, x, y, kk * bd.get('halo', 0.55))
+                paste(out, b2, x, y, kk)
+        if mark and (end_at is None or t < end_at - 0.1):
+            icon, txt, s = mark
+            px, py = wm['pos'][0] * W, wm['pos'][1] * H
+            paste(out, icon, px, py, 0.92)
+            paste(out, txt, min(px, W - txt.width / 2 - W * 0.03), py + s * 0.95, 0.9)
+        if end_at is not None and t >= end_at:
+            ke = ease((t - end_at - 0.15) / 0.3)
+            cy = H * float(end.get('y', 0.82))
+            sz = max(2, int(end_icon_c.width * (0.85 + 0.15 * ke)))
+            kw = ease((t - end_at - 0.9) / 0.3)   # ملوّنة أول، بعدين بيضاء — مثل الريل
+            paste(out, end_icon_c.resize((sz, sz), Image.LANCZOS), W / 2, cy, ke * (1 - kw))
+            paste(out, end_icon_w.resize((sz, sz), Image.LANCZOS), W / 2, cy, ke * kw)
+            paste(out, end_handle, W / 2, cy + W * 0.085, ke)
+            if end_wa:
+                paste(out, end_wa, W / 2, cy + W * 0.145, ease((t - end_at - 0.5) / 0.3))
+        return np.asarray(out.convert('RGB'))
+
+    if only_times is not None:
+        rows = []
+        for t in only_times:
+            raw = sh(['ffmpeg', '-v', 'error', '-ss', str(t), '-i', src, '-frames:v', '1', '-f', 'rawvideo',
+                      '-pix_fmt', 'rgb24', '-']).stdout
+            img = np.frombuffer(raw, np.uint8).reshape(H, W, 3)
+            a_ = Image.fromarray(img).resize((W // 3, H // 3))
+            b_ = Image.fromarray(render(img, t)).resize((W // 3, H // 3))
+            pair = Image.new('RGB', (a_.width * 2 + 8, a_.height), (20, 20, 20))
+            pair.paste(a_, (0, 0))
+            pair.paste(b_, (a_.width + 8, 0))
+            rows.append(pair)
+        sheet = Image.new('RGB', (rows[0].width * len(rows) + 16 * (len(rows) - 1), rows[0].height), (20, 20, 20))
+        for i, r_ in enumerate(rows):
+            sheet.paste(r_, (i * (r_.width + 16), 0))
+        sheet.save(dst, quality=88)
+        print(f'🖼  قبل | بعد عند {only_times} ← {dst}')
+        return
+
+    audio = has_audio(src)
+    enc = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}',
+                            '-r', f'{fps}', '-i', '-',
+                            *(['-i', src, '-map', '0:v', '-map', '1:a', '-c:a', 'copy'] if audio else []),
+                            '-c:v', 'libx264', '-crf', '17', '-preset', 'medium', '-pix_fmt', 'yuv420p',
+                            '-movflags', '+faststart', '-shortest', dst], stdin=subprocess.PIPE)
+    n = 0
+    for img in frames(src, W, H):
+        enc.stdin.write(render(img, n / fps).tobytes())
+        n += 1
+        if n % 90 == 0:
+            print(f'  {n / fps:5.1f} / {dur:.1f} ث', flush=True)
+    enc.stdin.close()
+    enc.wait()
+    print(f'✅ «{st.get("title", spec)}» ← {dst}  ({n} فريم · قوة اللون {k})')
+
+
+def parse_opts(argv):
+    o = {'badges': []}
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == '--badge':
+            o['badges'].append(argv[i + 1]); i += 2
+        elif a in ('--no-end', '--no-mark'):
+            o[a[2:].replace('-', '_')] = True; i += 1
+        elif a.startswith('--') and i + 1 < len(argv):
+            o[a[2:]] = argv[i + 1]; i += 2
+        else:
+            i += 1
+    return o
+
+
+def main():
+    a = sys.argv[1:]
+    cmd = a[0] if a else ''
+    if cmd == 'analyze' and len(a) >= 3:
+        analyze(a[1], a[2])
+    elif cmd == 'save' and len(a) >= 3:
+        save(a[1], a[2])
+    elif cmd == 'list':
+        list_bank()
+    elif cmd == 'apply' and len(a) >= 4:
+        run_apply(a[1], a[2], a[3], parse_opts(a[4:]))
+    elif cmd == 'preview' and len(a) >= 4:
+        o = parse_opts(a[4:])
+        dur = probe(a[2])[3]
+        times = [float(x) for x in o['at'].split(',')] if 'at' in o else [round(dur * f, 2) for f in (0.15, 0.5, 0.97)]
+        run_apply(a[1], a[2], a[3], o, only_times=times)
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == '__main__':
+    main()
