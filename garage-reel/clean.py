@@ -26,22 +26,62 @@ def duration(path):
 
 # ---------------- beats ----------------
 def beats(audio, start=0.0, length=30.0):
-    """Beat times (s, relative to start): spectral-flux onsets + autocorrelation tempo + best-phase grid."""
+    """Beat times (s, relative to start): spectral-flux onsets at ~3 ms resolution, tempo from the
+    autocorrelation peak refined over 4 and 8 beats, and the phase that puts the most onsets on the grid.
+    (A 23 ms hop is too coarse: on a 105 BPM track it read 103.4 BPM and the grid drifted 0.2 s by beat 22.)"""
     raw = subprocess.run(['ffmpeg', '-v', 'error', '-ss', str(start), '-t', str(length), '-i', audio,
                           '-ac', '1', '-ar', str(SR), '-f', 'f32le', '-'], capture_output=True, check=True).stdout
     y = np.frombuffer(raw, np.float32)
-    hop, n = 512, 2048
+    hop, n = 64, 1024
     frames = np.lib.stride_tricks.sliding_window_view(y, n)[::hop] * np.hanning(n)
     mag = np.log1p(np.abs(np.fft.rfft(frames, axis=1)))
     flux = np.maximum(np.diff(mag, axis=0), 0).sum(1)
     flux = (flux - flux.mean()) / (flux.std() + 1e-9)
     fr = SR / hop
     ac = np.correlate(flux, flux, 'full')[len(flux) - 1:]
-    lo, hi = int(fr * 60 / 180), int(fr * 60 / 70)  # 70..180 BPM
-    period = lo + int(np.argmax(ac[lo:hi]))
-    phase = int(np.argmax([flux[p::period].sum() for p in range(period)]))
-    bt = np.arange(phase, len(flux), period) / fr
-    return bt, 60 * fr / period
+
+    def peak(lo, hi):  # autocorrelation peak with parabolic interpolation
+        k = lo + int(np.argmax(ac[lo:hi]))
+        if 0 < k < len(ac) - 1:
+            a, b, c = ac[k - 1], ac[k], ac[k + 1]
+            if a - 2 * b + c != 0:
+                return k + 0.5 * (a - c) / (a - 2 * b + c)
+        return float(k)
+
+    p = peak(int(fr * 60 / 180), int(fr * 60 / 70))  # 70..180 BPM
+    for m in (4, 8):  # the same peak several beats out pins the period far more precisely
+        if p * m + fr * 0.03 < len(ac):
+            p = peak(int(p * m - fr * 0.03), int(p * m + fr * 0.03) + 1) / m
+    P = p / fr
+    w = max(1, int(round(0.012 * fr)))
+    dur = len(flux) / fr
+
+    def on_grid(ph):
+        idx = ((ph + np.arange(int((dur - ph) / P)) * P) * fr).astype(int)
+        return np.mean([flux[max(0, j - w):j + w + 1].max() for j in idx if j < len(flux)])
+
+    phs = np.arange(0, P, 0.002)
+    ph = phs[int(np.argmax([on_grid(x) for x in phs]))]
+    bt = ph + np.arange(int((dur - ph) / P) + 1) * P
+    return bt, 60 / P
+
+
+def extend_song(audio, start, at, bars, beat, out):
+    """Play the song to `at`, repeat the `bars` bars just before it, then carry on to the song's own ending.
+    The repeat keeps the bar phase, so the montage audio is untouched and the ending lands later."""
+    sr = 44100
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', audio, '-ac', '2', '-ar', str(sr), '-f', 'f32le', '-'],
+                         capture_output=True, check=True).stdout
+    y = np.frombuffer(raw, np.float32).reshape(-1, 2)
+    X = int(round((start + at) * sr)); L = int(round(4 * bars * beat * sr)); R = X - L
+    cf = int(0.012 * sr)  # short crossfade into the repeat; the joint back to the song is seamless by construction
+    r = np.linspace(0, 1, cf, dtype=np.float32)[:, None]
+    rep = y[R:X].copy()
+    rep[:cf] = y[X:X + cf] * np.cos(r * np.pi / 2) + y[R:R + cf] * np.sin(r * np.pi / 2)
+    z = np.concatenate([y[:X], rep, y[X:]])
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(sr), '-ac', '2', '-i', '-', out],
+                   input=z.astype(np.float32).tobytes(), check=True)
+    return len(z) / sr
 
 
 # ---------------- shot picking ----------------
@@ -150,6 +190,9 @@ def main():
     ap.add_argument('--length', type=float, default=13.0, help='seconds of footage before the end card')
     ap.add_argument('--end', type=float, default=4.0)
     ap.add_argument('--order', help='comma list, one clip-name fragment per shot (cycles); default round-robin')
+    ap.add_argument('--extend-bars', type=int, default=0,
+                    help='repeat this many bars under the end card so the whole song plays and ends with the video '
+                         '(the end card then lasts until the song ends; --end is ignored)')
     ap.add_argument('--out', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'out/reel-clean.mp4'))
     a = ap.parse_args()
 
@@ -158,21 +201,28 @@ def main():
     bt, bpm = beats(a.audio, a.audio_start, a.length + a.end + 2)
     print('tempo %.1f BPM, %d beats' % (bpm, len(bt)))
 
-    # cut points: opening burst on half/quarter beats, then one per beat, end card lands on a beat
+    # cut points: opening burst on half beats, then one per beat, end card lands on a beat
     beat = 60 / bpm
     cuts = [0.0]
     first = bt[bt > 0.05][0] if (bt > 0.05).any() else beat
     burst_end = first + 3 * beat
-    t = 0.0
-    while t + beat / 4 < first: t += beat / 4; cuts.append(t)
+    if first > 0.45:  # long lead-in before the first beat: split it once
+        cuts.append(round(first - beat / 2, 3))
     t = first; cuts.append(t)
     while t + beat / 2 < burst_end - 1e-3: t += beat / 2; cuts.append(round(t, 3))
     for b in bt:
         if b > burst_end - 1e-3 and b < a.length: cuts.append(float(b))
     end_at = float(bt[np.argmin(np.abs(bt - a.length))])
-    left = duration(a.audio) - a.audio_start - end_at
-    if left < a.end:  # like the reference reel: the end card holds on in silence after the song
-        print('song ends %.2fs into the end card; padding the rest with silence' % left)
+    audio = a.audio
+    if a.extend_bars:
+        audio = os.path.join(tempfile.mkdtemp(), 'song.wav')
+        song_len = extend_song(a.audio, a.audio_start, end_at, a.extend_bars, beat, audio)
+        a.end = song_len - a.audio_start - end_at
+        print('song extended by %d bar(s): plays to its own ending; end card %.2fs' % (a.extend_bars, a.end))
+    else:
+        left = duration(a.audio) - a.audio_start - end_at
+        if left < a.end:  # like the reference reel: the end card holds on in silence after the song
+            print('song ends %.2fs into the end card; padding the rest with silence' % left)
     cuts = sorted(set(round(c, 3) for c in cuts if c < end_at - 0.15)) + [end_at]
     lengths = np.diff(cuts)
     print('%d shots, end card at %.2fs' % (len(lengths), end_at))
@@ -197,10 +247,12 @@ def main():
     with open(os.path.join(tmp, 'list.txt'), 'w') as f:
         f.writelines("file '%s'\n" % p for p in parts)
     total = (fb[-1] + int(a.end * FPS)) / FPS
+    # an extended song ends on its own; otherwise fade out the last 1.2 s
+    fade = '' if a.extend_bars else ',afade=t=out:st=%.3f:d=1.2' % (total - 1.2)
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     run(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', os.path.join(tmp, 'list.txt'),
-         '-ss', str(a.audio_start), '-i', a.audio, '-map', '0:v', '-map', '1:a', '-t', '%.3f' % total,
-         '-af', 'apad,afade=t=out:st=%.3f:d=1.2' % (total - 1.2), '-c:v', 'libx264', '-preset', 'slow', '-crf', '17',
+         '-ss', str(a.audio_start), '-i', audio, '-map', '0:v', '-map', '1:a', '-t', '%.3f' % total,
+         '-af', 'apad' + fade, '-c:v', 'libx264', '-preset', 'slow', '-crf', '17',
          '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', a.out])
     shutil.rmtree(tmp)
     print('done', a.out, '%.2fs' % total)

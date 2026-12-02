@@ -1,16 +1,16 @@
-"""Kinetic Arabic type over the clean garage reel (out/reel-clean.mp4 -> out/reel-kinetic.mp4).
+"""Kinetic type over the clean garage reel (out/reel-clean.mp4 -> out/reel-kinetic.mp4).
 
-Follows majed-video/video-ad-editor/references/garage-brand.md: Arabic only (Latin only in the
-logo, the handle and the end card), black / gold / white with red for small details, Cairo,
-and the garage outro (logo, services, WhatsApp CTA).
+English by default (the garage owner's choice for this reel); `ar` gives the Arabic version, right to left.
+Garage look from majed-video/video-ad-editor/references/garage-brand.md: black / gold / white with red
+for small details, Cairo, and the garage outro (logo, services, WhatsApp CTA, handle).
 The text says what the footage shows: a Ford Mustang GT (GT badge, tri-bar tail lights,
 twin hood vents) taken apart, front end opened up, then in the paint booth. The finished car
 is not in the footage, so it closes on "the result in part 2".
 Timing comes from out/reel-clean.json (written by clean.py), so every word lands on a cut.
 Text stays inside the Reels safe area: clear of the top bar, the caption and the side buttons.
 
-python3 kinetic.py                       -> out/reel-kinetic.mp4
-python3 kinetic.py preview 0.5 2.0 ...   -> out/kinetic-sheet.jpg
+python3 kinetic.py [en|ar]                       -> out/reel-kinetic.mp4
+python3 kinetic.py [en|ar] preview 0.5 2.0 ...   -> out/kinetic-sheet.jpg
 """
 import json, math, os, subprocess, sys
 from functools import lru_cache
@@ -31,6 +31,33 @@ BG = (11, 11, 12); INK = (245, 245, 245); ACC = (242, 195, 49); CLAY = (168, 38,
 HANDLE = '@repair_painting_cars'
 PHONE = '98880043'
 
+TEXT = {
+    'en': dict(
+        rtl=False,
+        burst=('FORD', 'MUSTANG', 'GT', '5.0L V8'),
+        chapters=[('01', 'TEARDOWN', 'HOOD UP  ·  WHEEL OFF'),
+                  ('02', 'FRONT END', 'BUMPER OFF  ·  REPAIR WORK'),
+                  ('03', 'PAINT BOOTH', 'IN THE BOOTH  ·  BEFORE PAINT')],
+        finale=('THE RESULT', 'IN PART 2'),
+        l1='MOOSA MOHSIN TRD GARAGE', l2='AL MABELA INDUSTRIAL  ·  MUSCAT',
+        chips=['CHASSIS REPAIR', 'PAINT & BODY', 'POLISH & WRAP', 'TUNING'],
+        cta='WHATSAPP US', sub='CALL OR WHATSAPP  —  WE REPLY'),
+    'ar': dict(
+        rtl=True,
+        burst=('فورد', 'موستنق', 'GT', 'محرك V8 · سعة 5.0'),
+        chapters=[('01', 'التفكيك', 'الكبوت مفتوح · التاير مفكوك'),
+                  ('02', 'الواجهة', 'الصدام مفكوك · شغل تصليح'),
+                  ('03', 'فرن الصبغ', 'داخل الفرن · قبل الصبغ')],
+        finale=('النتيجة', 'بالجزء الثاني'),
+        l1='كراج موسى محسن TRD', l2='المعبيلة الصناعية · مسقط',
+        chips=['ترجيع شواصي', 'صبغ وتصليح', 'تلميع وتغليف', 'تعديل وتيونق'],
+        cta='كلّمنا واتساب', sub='اتصال أو واتساب — نرد عليك'),
+}
+ARGS = sys.argv[1:]
+LANG = ARGS.pop(0) if ARGS and ARGS[0] in TEXT else 'en'
+T = TEXT[LANG]
+RTL = T['rtl']
+
 with open(os.path.join(HERE, 'out/reel-clean.json')) as f:
     TIMING = json.load(f)
 C = TIMING['cuts']            # cut times; C[-1] is where the end card starts
@@ -43,6 +70,22 @@ FIRST_BEAT_CUT = next(i for i, c in enumerate(C) if c >= B0 - 1e-3)
 def cut(i):
     """Time of the i-th cut counted from the first full-beat cut."""
     return C[FIRST_BEAT_CUT + i]
+
+
+def end_hit():
+    """The biggest hit under the end card (this song: the last bar after its stop), to pulse the number on it."""
+    sr, hop = 11025, 128
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-ss', str(END), '-i', BASE, '-vn', '-ac', '1', '-ar', str(sr),
+                          '-f', 'f32le', '-'], capture_output=True).stdout
+    y = np.frombuffer(raw, np.float32)
+    if len(y) < 4 * hop:
+        return None
+    e = np.sqrt(np.lib.stride_tricks.sliding_window_view(y, hop)[::hop].astype(np.float64) ** 2).mean(1)
+    k = int(np.argmax(e[1:] - e[:-1]))
+    return END + (k + 1) * hop / sr
+
+
+HIT = end_hit()
 
 
 def eo(x):
@@ -74,7 +117,7 @@ def shadow(c, im, x, y, blur=10, k=0.55, dy=5):
     comp(c, sh.filter(ImageFilter.GaussianBlur(blur)), x, y + dy)
 
 
-# ---------------- Arabic text (raqm shaping, right to left) ----------------
+# ---------------- text (raqm shaping; right to left for Arabic) ----------------
 @lru_cache(maxsize=64)
 def cairo(size, weight=900):
     f = ImageFont.truetype(CAIRO, size, layout_engine=ImageFont.Layout.RAQM)
@@ -83,20 +126,28 @@ def cairo(size, weight=900):
 
 
 PAD = 10
+DIR = dict(direction='rtl', language='ar') if RTL else dict(direction='ltr', language='en')
 
 
-@lru_cache(maxsize=512)
+@lru_cache(maxsize=1024)
 def line_img(text, size, weight, color):
     """One shaped run; baseline at PAD + ascent, so runs of the same font share a baseline."""
     f = cairo(size, weight); asc, desc = f.getmetrics()
-    w = int(math.ceil(f.getlength(text, direction='rtl', language='ar')))
+    w = int(math.ceil(f.getlength(text, **DIR)))
     im = Image.new('RGBA', (w + 2 * PAD, asc + desc + 2 * PAD), (0, 0, 0, 0))
-    ImageDraw.Draw(im).text((PAD, PAD), text, font=f, fill=color, direction='rtl', language='ar')
+    ImageDraw.Draw(im).text((PAD, PAD), text, font=f, fill=color, **DIR)
     return im
 
 
 def text_w(text, size, weight):
     return line_img(text, size, weight, INK).width - 2 * PAD
+
+
+def fit(text, size, weight, maxw):
+    """Largest size <= `size` at which the line fits in `maxw` px."""
+    while size > 24 and text_w(text, size, weight) > maxw:
+        size -= 4
+    return size
 
 
 def top_for(baseline, size, weight):
@@ -111,39 +162,41 @@ def rise_len(text, dur=0.26, st=0.07):
     return dur + st * (len(text.split(' ')) - 1)
 
 
-def rise(c, text, x, base, size, weight, t, t0, color=INK, out=None, align='r', dur=0.26, st=0.07):
-    """Words rise one by one, right to left, from behind a baseline mask; from `out` they rise away."""
+def rise(c, text, x, base, size, weight, t, t0, color=INK, out=None, align='l', dur=0.26, st=0.07):
+    """Words rise one by one in reading order from behind a baseline mask; from `out` they rise away."""
     if t < t0 or (out is not None and t >= out + rise_len(text, dur, st)):
         return
-    words = text.split(' ')
+    words = [w for w in text.split(' ') if w]
     gap = cairo(size, weight).getlength(' ') or size * 0.25
     ws = [text_w(w, size, weight) for w in words]
     total = sum(ws) + gap * (len(words) - 1)
     lh = line_img(words[0], size, weight, color).height
     layer = Image.new('RGBA', (int(total) + 2 * PAD, lh), (0, 0, 0, 0))
-    xr = total + PAD  # right edge inside the layer; first word sits at the right
+    pos = total + PAD if RTL else PAD   # RTL: first word at the right edge
     for i, (wd, ww) in enumerate(zip(words, ws)):
         p = eo((t - t0 - i * st) / dur)
         dy = (1 - p) * lh
         if out is not None:
             dy -= eio((t - out - i * st) / dur) * lh
+        wx = pos - ww - PAD if RTL else pos - PAD
         if p > 0 and dy > -lh:
-            comp(layer, line_img(wd, size, weight, color), xr - ww - PAD, dy)  # layer edges are the mask
-        xr -= ww + gap
+            comp(layer, line_img(wd, size, weight, color), wx, dy)  # layer edges are the mask
+        pos += -(ww + gap) if RTL else ww + gap
     X = x_left(x, total, align) - PAD
     Y = top_for(base, size, weight)
     shadow(c, layer, X, Y)
     comp(c, layer, X, Y)
 
 
-def wipe(c, text, x, base, size, weight, t, t0, color=MUT, out=None, align='r', dur=0.35):
-    """Reveal right to left (reading direction); fades out from `out`."""
+def wipe(c, text, x, base, size, weight, t, t0, color=MUT, out=None, align='l', dur=0.35):
+    """Reveal in reading direction; fades out from `out`."""
     if t < t0 or (out is not None and t >= out + 0.15):
         return
     im = line_img(text, size, weight, color)
     p = eo((t - t0) / dur)
     m = Image.new('L', im.size, 0)
-    ImageDraw.Draw(m).rectangle((int(im.width * (1 - p)), 0, im.width, im.height), fill=255)
+    span = (int(im.width * (1 - p)), 0, im.width, im.height) if RTL else (0, 0, int(im.width * p), im.height)
+    ImageDraw.Draw(m).rectangle(span, fill=255)
     im = im.copy(); im.putalpha(Image.fromarray(np.minimum(np.asarray(im.getchannel('A')), np.asarray(m))))
     if out is not None and t >= out:
         im = fade(im, 1 - (t - out) / 0.15)
@@ -171,20 +224,24 @@ def slam(c, text, cx, base, size, weight, t, t0, color=INK, out=None):
     comp(c, im, X, Y)
 
 
-def gold_box(c, text, x, top, size, weight, t, t0, fg=BG, bg=ACC, pad=(26, 8), out=None, align='r', font=None):
-    """Gold box wipes in right to left, the text rises inside; from `out` it wipes on to the left (0.16 s)."""
+def gold_box(c, text, x, top, size, weight, t, t0, fg=BG, bg=ACC, pad=(26, 8), out=None, align='l', font=None,
+             pulse=None):
+    """Gold box wipes in (reading direction), text rises inside; from `out` it wipes on away (0.16 s).
+    `pulse`: a time at which the box kicks up in size and settles back (on a musical hit)."""
     if t < t0 or (out is not None and t >= out + 0.16):
         return
     if font == 'mono':
         f = ImageFont.truetype(MONO_F, size); tw = int(f.getlength(text)); asc, desc = f.getmetrics()
         th = asc + desc
     else:
-        f = cairo(size, weight); tw = text_w(text, size, weight)
-        asc, desc = f.getmetrics(); th = int(size * 1.15)
+        f = cairo(size, weight); tw = text_w(text, size, weight); th = int(size * 1.15)
     bw, bh = tw + 2 * pad[0], th + 2 * pad[1]
     X = int(x_left(x, bw, align))
     p = eo((t - t0) / 0.18); q = eo((t - out) / 0.16) if out is not None and t >= out else 0
-    a, z = bw - int(bw * p), bw - int(bw * q)   # visible span [a, z) grows leftwards, then shrinks leftwards
+    if RTL:   # grows leftwards, then leaves leftwards
+        a, z = bw - int(bw * p), bw - int(bw * q)
+    else:     # grows rightwards, then leaves rightwards
+        a, z = int(bw * q), int(bw * p)
     if z <= a:
         return
     layer = Image.new('RGBA', (bw, bh), bg + (255,))
@@ -193,35 +250,45 @@ def gold_box(c, text, x, top, size, weight, t, t0, fg=BG, bg=ACC, pad=(26, 8), o
     yy = pad[1] + int((1 - tp) * bh * 0.7)
     if font == 'mono':
         d.text((pad[0], yy), text, font=f, fill=fg)
-    else:
-        # centre the glyph body (Cairo has tall metrics): baseline at ~78% of the text band
-        d.text((pad[0], yy + int(th * 0.80)), text, font=f, fill=fg, anchor='ls', direction='rtl', language='ar')
+    else:  # Cairo has tall metrics: baseline at 80% of the text band centres the glyph body
+        d.text((pad[0], yy + int(th * 0.80)), text, font=f, fill=fg, anchor='ls', **DIR)
     m = Image.new('L', (bw, bh), 0); ImageDraw.Draw(m).rectangle((a, 0, z, bh), fill=255)
     layer.putalpha(m)
+    if pulse is not None and t >= pulse:
+        k = 1 + 0.14 * math.exp(-(t - pulse) / 0.12)
+        if k > 1.004:
+            glow = Image.new('RGBA', (bw + 80, bh + 80), (0, 0, 0, 0))
+            ImageDraw.Draw(glow).rounded_rectangle((40, 40, bw + 40, bh + 40), radius=12,
+                                                   fill=ACC + (int(160 * (k - 1) / 0.14),))
+            comp(c, glow.filter(ImageFilter.GaussianBlur(22)), X - 40, top - 40)
+            layer = layer.resize((int(bw * k), int(bh * k)), Image.BICUBIC)
+            comp(c, layer, X - (layer.width - bw) / 2, top - (layer.height - bh) / 2)
+            return bw
     comp(c, layer, X, top)
     return bw
 
 
-def bar(c, xr, y, length, t, t0, dur, color=CLAY, width=5, out=None):
-    """Line grows right to left over `dur`; from `out` it retracts to the left."""
+def bar(c, x, y, length, t, t0, dur, color=CLAY, width=5, out=None):
+    """Line grows in reading direction from `x` over `dur`; from `out` it retracts the same way."""
     if t < t0 or (out is not None and t >= out + 0.2):
         return
     p = eo((t - t0) / dur) if dur > 0 else 1
     q = eo((t - out) / 0.2) if out is not None and t >= out else 0
-    a, z = xr - int(length * p), xr - int(length * q)
+    a, z = (x - int(length * p), x - int(length * q)) if RTL else (x + int(length * q), x + int(length * p))
     if z > a:
         ImageDraw.Draw(c).rectangle((a, y, z, y + width), fill=color)
 
 
-def tag(c, text, xr, y, t, t0, out):
-    """Account handle on a dark pill, top right."""
+def tag(c, text, t, t0, out):
+    """Account handle on a dark pill: top right for Arabic, top left for English."""
     if not (t0 <= t < out):
         return
-    f = ImageFont.truetype(MONO_F, 26); w = int(f.getlength(text))
+    f = ImageFont.truetype(MONO_F, 26); w = int(f.getlength(text)); y = 250
+    x = 1000 - w if RTL else 80
     n = min(len(text), int((t - t0) / 0.016) + 1)
     a = int(150 * eo((t - t0) / 0.25))
-    ImageDraw.Draw(c).rounded_rectangle((xr - w - 18, y - 9, xr + 18, y + 41), radius=25, fill=(0, 0, 0, a))
-    ImageDraw.Draw(c).text((xr - w, y), text[:n], font=f, fill=INK)
+    ImageDraw.Draw(c).rounded_rectangle((x - 18, y - 9, x + w + 18, y + 41), radius=25, fill=(0, 0, 0, a))
+    ImageDraw.Draw(c).text((x, y), text[:n], font=f, fill=INK)
 
 
 @lru_cache(maxsize=2)
@@ -248,22 +315,16 @@ def chip(c, text, cx, top, t, t0):
     s = 0.85 + 0.15 * eo((t - t0) / 0.2); a = min(1.0, (t - t0) / 0.12)
     im = Image.new('RGBA', (bw, bh), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
     d.rounded_rectangle((1, 1, bw - 2, bh - 2), radius=bh // 2, fill=(26, 26, 28, 255), outline=ACC, width=2)
-    d.text((bw - 28, int(bh * 0.73)), text, font=cairo(size, weight), fill=INK, anchor='rs', direction='rtl', language='ar')
+    d.text((bw / 2, int(bh * 0.73)), text, font=cairo(size, weight), fill=INK, anchor='ms', **DIR)
     im = fade(im.resize((int(bw * s), int(bh * s)), Image.BICUBIC), a)
     comp(c, im, cx - im.width / 2, top + (bh - im.height) / 2)
-    return bw
 
 
-CHIPS = ['ترجيع شواصي', 'صبغ وتصليح', 'تلميع وتغليف', 'تعديل وتيونق']
-
-# Chapters: (first cut, last cut, number, word, what the shots show)
-CHAPTERS = [
-    (0, 4, '01', 'التفكيك', 'الكبوت مفتوح · التاير مفكوك'),
-    (4, 9, '02', 'الواجهة', 'الصدام مفكوك · شغل تصليح'),
-    (9, 14, '03', 'فرن الصبغ', 'داخل الفرن · قبل الصبغ'),
-]
-XR = 940               # right edge of the chapter block (side buttons start ~960 below y 1130)
-TOP_Y = 1200           # chapter block top; block ends ~1480, the Reels caption starts ~1580
+# chapter block: right-aligned at XR for Arabic, left-aligned at XL for English.
+# Side buttons start ~x 960 below y 1130; the Reels caption starts ~y 1580.
+XR, XL = 940, 80
+TOP_Y = 1200
+CH_CUTS = [(0, 4), (4, 9), (9, 14)]   # chapters by cut index; the finale runs from cut 14 to the end card
 
 
 def overlay(t):
@@ -272,30 +333,34 @@ def overlay(t):
         c.alpha_composite(shade())
 
     # ---- burst: the car's name slams on the fast cuts ----
+    make, model, badge, spec = T['burst']
     if t < B0 + 0.3:
-        slam(c, 'فورد', 540, 1200, 150, 1000, t, C[1], out=C[3])
-        slam(c, 'موستنق', 540, 1200, 170, 1000, t, C[3], out=B0)
-        gold_box(c, 'GT', 540, 1282, 96, 1000, t, C[4], align='c', out=B0 - 0.16)   # below the ق tail
-        wipe(c, 'محرك V8 · سعة 5.0', 540, 1478, 38, 700, t, C[5], INK, out=B0 - 0.15, align='c', dur=0.25)
+        slam(c, make, 540, 1200, fit(make, 150, 1000, 860), 1000, t, C[1], out=C[3])
+        slam(c, model, 540, 1200, fit(model, 170, 1000, 860), 1000, t, C[3], out=B0)
+        gold_box(c, badge, 540, 1282, 96, 1000, t, C[4], align='c', out=B0 - 0.16)
+        wipe(c, spec, 540, 1478, 38, 700, t, C[5], INK, out=B0 - 0.15, align='c', dur=0.25)
 
-    # ---- chapters, right-aligned; each one is fully gone by the next chapter's first cut ----
-    for a, z, num, word, sub in CHAPTERS:
+    # ---- chapters; each one is fully gone by the next chapter's first cut ----
+    for (a, z), (num, word, sub) in zip(CH_CUTS, T['chapters']):
         s0, s1 = cut(a), cut(z)
         if not (s0 <= t < s1):
             continue
         out = s1 - rise_len(word) - 0.03
-        bw = gold_box(c, num, XR, TOP_Y, 36, 900, t, s0, pad=(14, 6), out=out, align='r', font='mono') or 74
-        wipe(c, sub, XR - 92, TOP_Y + 44, 32, 650, t, s0 + 0.08, MUT, out=out)
-        rise(c, word, XR, TOP_Y + 205, 128, 1000, t, s0 + 0.04, INK, out=out)
-        bar(c, XR, TOP_Y + 268, 860, t, s0 + 0.1, s1 - s0 - 0.5, CLAY, 5, out=out)
+        x0, al = (XR, 'r') if RTL else (XL, 'l')
+        bw = gold_box(c, num, x0, TOP_Y, 36, 900, t, s0, pad=(14, 6), out=out, align=al, font='mono') or 74
+        sx = x0 - bw - 18 if RTL else x0 + bw + 18
+        wipe(c, sub, sx, TOP_Y + 44, 32, 650, t, s0 + 0.08, MUT, out=out, align=al)
+        rise(c, word, x0, TOP_Y + 205, fit(word, 128, 1000, 860), 1000, t, s0 + 0.04, INK, out=out, align=al)
+        bar(c, x0, TOP_Y + 268, 860, t, s0 + 0.1, s1 - s0 - 0.5, CLAY, 5, out=out)
 
     # ---- finale over the tail lights: the job isn't finished in the footage ----
+    big, small = T['finale']
     f0 = cut(14)
     if f0 <= t < END:
-        slam(c, 'النتيجة', 540, 1200, 190, 1000, t, f0, out=END)
-        gold_box(c, 'بالجزء الثاني', 540, 1292, 64, 900, t, cut(15), align='c', out=END - 0.16)  # below the ج tail
+        slam(c, big, 540, 1200, fit(big, 190, 1000, 900), 1000, t, f0, out=END)
+        gold_box(c, small, 540, 1292, 64, 900, t, cut(15), align='c', out=END - 0.16)
 
-    tag(c, HANDLE, 1000, 250, t, B0, END)
+    tag(c, HANDLE, t, B0, END)
 
     # ---- end card (garage outro): logo, name, services, WhatsApp ----
     if t >= END:
@@ -304,16 +369,16 @@ def overlay(t):
         lg = logo(600); s = 1.12 - 0.12 * eo((t - e) / 0.35)
         im = fade(lg.resize((int(lg.width * s), int(lg.height * s)), Image.LANCZOS), min(1.0, (t - e) / 0.2))
         comp(c, im, 540 - im.width / 2, 480 - im.height / 2)
-        rise(c, 'كراج موسى محسن TRD', 540, 750, 62, 800, t, e + 0.5 * B, INK, align='c')
-        wipe(c, 'المعبيلة الصناعية · مسقط', 540, 818, 40, 600, t, e + 0.8 * B, MUT, align='c')
-        # 2 x 2 capsules, read right to left
-        for i, txt in enumerate(CHIPS):
+        rise(c, T['l1'], 540, 750, fit(T['l1'], 62, 800, 940), 800, t, e + 0.5 * B, INK, align='c')
+        wipe(c, T['l2'], 540, 818, fit(T['l2'], 40, 600, 940), 600, t, e + 0.8 * B, MUT, align='c')
+        for i, txt in enumerate(T['chips']):          # 2 x 2 capsules in reading order
             row, col = divmod(i, 2)
-            cx = 540 + (180 if col == 0 else -180)
+            first_side = 1 if RTL else -1
+            cx = 540 + (first_side if col == 0 else -first_side) * 185
             chip(c, txt, cx, 868 + row * 88, t, e + (1.0 + 0.25 * i) * B)
-        rise(c, 'كلّمنا واتساب', 540, 1180, 108, 1000, t, e + 2.25 * B, INK, align='c')
-        gold_box(c, PHONE, 540, 1222, 86, 1000, t, e + 2.75 * B, align='c', pad=(46, 10))
-        wipe(c, 'اتصال أو واتساب — نرد عليك', 540, 1412, 40, 600, t, e + 3.25 * B, MUT, align='c')
+        rise(c, T['cta'], 540, 1180, fit(T['cta'], 108, 1000, 940), 1000, t, e + 2.25 * B, INK, align='c')
+        gold_box(c, PHONE, 540, 1222, 86, 1000, t, e + 2.75 * B, align='c', pad=(46, 10), pulse=HIT)
+        wipe(c, T['sub'], 540, 1412, fit(T['sub'], 40, 600, 940), 600, t, e + 3.25 * B, MUT, align='c')
         if t >= e + 3.6 * B:
             f = ImageFont.truetype(MONO_F, 30); w = f.getlength(HANDLE)
             n = min(len(HANDLE), int((t - e - 3.6 * B) / 0.016) + 1)
@@ -334,8 +399,8 @@ def frames(path):
 
 
 def main():
-    if len(sys.argv) > 1 and sys.argv[1] == 'preview':
-        ts = [float(x) for x in sys.argv[2:]]
+    if ARGS and ARGS[0] == 'preview':
+        ts = [float(x) for x in ARGS[1:]]
         want = {int(round(x * FPS)): x for x in ts}
         th = []
         for i, fr in enumerate(frames(BASE)):
