@@ -750,7 +750,8 @@ def run_apply(spec, src, dst, args, only_times=None):
         if shot:
             e = shot.get('entry', {})
             el = float(e.get('len', 0.45))
-            z = 1 + (float(e.get('zoom', 1.0)) - 1) * (1 - ease(lt / el)) + float(shot.get('push', 0)) * min(1, lt / max(L, 0.1))
+            first = s0 < 1e-6       # أول لقطة: الفيديو يبدأ على طول — بلا غسلة ولا غباش ولا زوم دخول
+            z = 1 + (0 if first else (float(e.get('zoom', 1.0)) - 1) * (1 - ease(lt / el))) + float(shot.get('push', 0)) * min(1, lt / max(L, 0.1))
             deg = 0.0
             rl = shot.get('roll')
             if rl:      # الأفق يميل ويرجع — كاميرا FPV
@@ -810,12 +811,12 @@ def run_apply(spec, src, dst, args, only_times=None):
         if shot:
             e = shot.get('entry', {})
             el = float(e.get('len', 0.45))
-            k_ = 1 - ease(lt / el)
+            k_ = 0.0 if s0 < 1e-6 else 1 - ease(lt / el)
             r = float(e.get('blur', 0)) * sc_ * k_
             if r > 0.4:
                 sm4 = out.resize((W // 4, H // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(r / 4)).resize((W, H), Image.BILINEAR)
                 out = Image.blend(out, sm4, min(1.0, k_ * 1.3))
-            lift = float(e.get('lift', 0)) * (1 - ease(lt / (el * 1.15)))
+            lift = 0.0 if s0 < 1e-6 else float(e.get('lift', 0)) * (1 - ease(lt / (el * 1.15)))
             if lift > 0.01:
                 arr = np.asarray(out, np.float32)
                 tint = hex2f(e.get('lift_color', '#F6E2CC')) * 255
