@@ -339,6 +339,126 @@ def zoom_frame(img, z, W, H, deg=0.0):
                          resample=Image.BILINEAR)
 
 
+def read_frame_at(src, t, W, H):
+    raw = sh(['ffmpeg', '-v', 'error', '-ss', f'{max(0, t):.3f}', '-i', src, '-frames:v', '1', '-f', 'rawvideo',
+              '-pix_fmt', 'rgb24', '-']).stdout
+    return np.frombuffer(raw, np.uint8).reshape(H, W, 3)
+
+
+def make_ghost(src, x, W, H, fps):
+    """«السيارة تطلع من السيارة»: سيارة اللقطة الجاية مقصوصة (rembg) بحافة مضيئة تنرسم، تكبر لين تملا الكادر."""
+    import cv2
+    from rembg import remove, new_session
+    img = read_frame_at(src, x['t'] + 2 / fps, W, H)
+    m = np.asarray(remove(Image.fromarray(img), session=new_session('u2net'), only_mask=True), np.uint8)
+    m = (m > 128).astype(np.uint8)
+    n, lab, stats, cen = cv2.connectedComponentsWithStats(m)
+    if n > 1:   # أكبر قطعة (أو الأقرب لنقطة pick) = السيارة
+        pick = x.get('pick')
+        k = (min(range(1, n), key=lambda i: math.hypot(cen[i][0] - pick[0], cen[i][1] - pick[1])) if pick
+             else max(range(1, n), key=lambda i: stats[i, cv2.CC_STAT_AREA]))
+        m = (lab == k).astype(np.uint8)
+    ys, xs = np.nonzero(m)
+    c = (float(xs.mean()), float(ys.mean()))
+    th = max(3, int(6 * W / 1080))
+    edge = (cv2.dilate(m, np.ones((th, th), np.uint8)) - cv2.erode(m, np.ones((th, th), np.uint8))).astype(np.float32)
+    yy, xx = np.mgrid[0:H, 0:W]
+    ang = ((np.arctan2(yy - c[1], xx - c[0]) + math.pi) / (2 * math.pi)).astype(np.float32)   # 0 = يسار، يدور
+    fill = img.astype(np.float32)
+    fill = fill + (hex2f('#FFF1E2') * 255 - fill) * float(x.get('wash', 0.4))
+    return {'t0': x['t'] - x.get('len', 0.5), 't1': x['t'], 'mask': m.astype(np.float32), 'edge': edge, 'ang': ang,
+            'fill': fill, 'c': c, 'from': x.get('from', [W / 2, H / 2]), 's0': float(x.get('s0', 0.3))}
+
+
+def draw_ghost(out, g, t, W, H):
+    q = (t - g['t0']) / (g['t1'] - g['t0'])
+    em = g['edge'] * (g['ang'] <= min(1.0, q * 1.4))
+    glow = np.asarray(Image.fromarray((np.clip(em, 0, 1) * 255).astype(np.uint8)).filter(
+        ImageFilter.GaussianBlur(7 * W / 1080)), np.float32) / 255
+    a_fill = g['mask'] * 0.88 * min(1.0, q * 3)
+    a_line = np.clip(em + glow * 1.6, 0, 1)
+    a = np.clip(a_fill + a_line, 0, 1)
+    rgb = (g['fill'] * a_fill[..., None] + 255 * a_line[..., None]) / np.maximum(a, 1e-3)[..., None]
+    lay = Image.fromarray(np.dstack([np.clip(rgb, 0, 255), a * 255]).astype(np.uint8), 'RGBA')
+    s = g['s0'] + (1 - g['s0']) * q * q
+    e = ease(q)
+    ax, ay = g['from'][0] + (g['c'][0] - g['from'][0]) * e, g['from'][1] + (g['c'][1] - g['from'][1]) * e
+    lay = lay.transform((W, H), Image.AFFINE, (1 / s, 0, g['c'][0] - ax / s, 0, 1 / s, g['c'][1] - ay / s),
+                        resample=Image.BILINEAR)
+    out = out.convert('RGBA')
+    out.alpha_composite(lay)
+    return out.convert('RGB')
+
+
+def track_lights(src, L, W, H, fps):
+    """يتبع نقاط الإضاءة (المصابيح) فريم فريم بـOpenCV حتى يلصق التوهّج عليها والكاميرا تتحرك."""
+    import cv2
+    cap = cv2.VideoCapture(src)
+    f0, f1 = round(L['t0'] * fps), round(L['t1'] * fps)
+    cap.set(cv2.CAP_PROP_POS_FRAMES, f0)
+    ok, fr = cap.read()
+    prev = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY)
+    msk = np.zeros_like(prev)
+    for x, y, r in L['pts']:
+        cv2.circle(msk, (int(x), int(y)), int(r * 2.5), 255, -1)
+    p = cv2.goodFeaturesToTrack(prev, 60, 0.01, 5, mask=msk)
+    offs, cur = [(0.0, 0.0)], np.zeros(2)
+    for _ in range(f0 + 1, f1 + 1):
+        ok, fr = cap.read()
+        if not ok:
+            break
+        g = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY)
+        if p is not None and len(p) >= 4:
+            q, st_, _ = cv2.calcOpticalFlowPyrLK(prev, g, p, None, winSize=(31, 31), maxLevel=3)
+            good = st_.ravel() == 1
+            if good.sum() >= 4:
+                cur = cur + np.median((q[good] - p[good]).reshape(-1, 2), 0)
+                p = q[good].reshape(-1, 1, 2)
+        offs.append((float(cur[0]), float(cur[1])))
+        prev = g
+    cap.release()
+    return dict(L, f0=f0, offs=offs)
+
+
+def draw_lights(f, L, t, fps, beats, W, H):
+    i = min(len(L['offs']) - 1, max(0, round(t * fps) - L['f0']))
+    ox, oy = L['offs'][i]
+    span = max(1e-3, L['t1'] - L['t0'])
+    k = (t - L['t0']) / span
+    col = hex2f(L.get('color', '#FFD24A'))
+    if L.get('color2'):
+        col = col + (hex2f(L['color2']) - col) * min(1.0, max(0.0, k))
+    inn = min(ease((t - L['t0']) / 0.15), ease((L['t1'] - t) / 0.12))
+    I = float(L.get('base', 0.5)) + float(L.get('flash', 1.0)) * sum(math.exp(-((t - b) / 0.07) ** 2) for b in beats)
+    I *= inn
+    if I < 0.02:
+        return f
+    # «strips»: كل وحدة خط متصل على شكل المصباح (نقاط [x,y,r] متتالية) — مو نقاط منفصلة
+    for strip in L.get('strips') or [L['pts']]:
+        P_ = np.array([[x + ox, y + oy] for x, y, _ in strip], np.float32)
+        r = float(np.mean([s[2] for s in strip])) * W / 1080
+        R = r * 6
+        x0, x1 = max(0, int(P_[:, 0].min() - R)), min(W, int(P_[:, 0].max() + R))
+        y0, y1 = max(0, int(P_[:, 1].min() - R * 0.7)), min(H, int(P_[:, 1].max() + R * 0.7))
+        if x1 <= x0 or y1 <= y0:
+            continue
+        yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+        d = np.full(xx.shape, 1e9, np.float32)
+        segs = list(zip(P_[:-1], P_[1:])) if len(P_) > 1 else [(P_[0], P_[0])]
+        for a_, b_ in segs:      # مسافة كل بكسل لأقرب نقطة على الخط
+            v = b_ - a_
+            L2 = float(v @ v) or 1e-6
+            u = np.clip(((xx - a_[0]) * v[0] + (yy - a_[1]) * v[1]) / L2, 0, 1)
+            d = np.minimum(d, np.hypot(xx - (a_[0] + u * v[0]), yy - (a_[1] + u * v[1])))
+        cy_ = float(P_[:, 1].mean())
+        d2 = (d / r) ** 2
+        g = np.exp(-d2) * 1.0 + np.exp(-d2 / 7.0) * 0.4 + np.exp(-((yy - cy_) / (0.3 * r)) ** 2 - (d / (6 * r)) ** 2) * 0.35
+        core = (np.exp(-d2 * 3.0) * 0.35)[..., None]
+        add = col * (1 - core) + core      # لون المصباح وقلب فاتح خفيف
+        f[y0:y1, x0:x1] = 1 - (1 - np.clip(f[y0:y1, x0:x1], 0, 1)) * (1 - np.clip(add * (g * I)[..., None], 0, 1))
+    return f
+
+
 def roll_zoom(deg, W, H):
     """أقل زوم يخفي زوايا الكادر لما يميل بـdeg درجة."""
     th = math.radians(abs(deg))
@@ -362,6 +482,11 @@ def run_apply(spec, src, dst, args, only_times=None):
     bounds = [0.0] + sorted(cuts) + [dur]
     hyp = math.hypot(W / 2, H / 2)
     scan_mask = ((np.arange(H) % max(4, int(12 * W / 1080))) < max(2, int(5 * W / 1080))).astype(np.float32)[:, None, None]
+    beats = plan.get('beats', []) if plan else []
+    ghosts = [make_ghost(src, x, W, H, fps) for x in trans if x['type'] == 'ghost']
+    lights = [track_lights(src, L_, W, H, fps) for L_ in (plan.get('lights', []) if plan else [])]
+    if ghosts or lights:
+        print(f'   سيارة من سيارة: {len(ghosts)} · إضاءات متتبَّعة: {len(lights)}', flush=True)
     tr = st.get('transition', {})
     shot = st.get('shot')            # دخول اللقطة (غباش ← وضوح + زوم) — لو موجود يحل محل انتقال البلور القديم
     look = st.get('look', {})
@@ -473,6 +598,9 @@ def run_apply(spec, src, dst, args, only_times=None):
             hb = Image.fromarray((hl * 255).astype(np.uint8)).resize((W // 4, H // 4), Image.BILINEAR).filter(
                 ImageFilter.GaussianBlur(10 * sc_)).resize((W, H), Image.BILINEAR)
             f = f + (np.asarray(hb, np.float32) / 255)[..., None] * hex2f(bl.get('color', '#FFB070')) * float(bl.get('amount', 0.3))
+        for L_ in lights:       # المصابيح تتوهّج وتومض على النبضة
+            if L_['t0'] <= t < L_['t1']:
+                f = draw_lights(f, L_, t, fps, beats, W, H)
         if haze is not None:
             f = 1 - (1 - np.clip(f, 0, 1)) * (1 - haze)
         if leak is not None:
@@ -559,6 +687,9 @@ def run_apply(spec, src, dst, args, only_times=None):
                     out.alpha_composite(ov)
                     out = out.convert('RGB')
         out = out.convert('RGBA')
+        for g_ in ghosts:
+            if g_['t0'] <= t < g_['t1']:
+                out = draw_ghost(out, g_, t, W, H).convert('RGBA')
         for (t0, t1, x, y, hal, body) in badges:
             if t0 <= t < t1:
                 kk = min(ease((t - t0) / bd.get('in', 0.35)), ease((t1 - t) / bd.get('out', 0.25)))
@@ -646,7 +777,9 @@ def assemble(plan_path, out):
         ln = pre + s['dur'] + post
         start = max(0.0, s['in'] - pre * sp)
         args += ['-i', s['src']]
-        fc.append(f"[{i}:v]trim=start={start:.4f},setpts=(PTS-STARTPTS)/{sp},fps={fps},scale={W}:{H},setsar=1,"
+        cr = s.get('crop')     # زوم قفزة: قصّ من المصدر (بكسلات المصدر بعد التدوير) — من 4K يطلع حاد
+        crf = f"crop={cr[2]}:{cr[3]}:{cr[0]}:{cr[1]}," if cr else ''
+        fc.append(f"[{i}:v]trim=start={start:.4f},setpts=(PTS-STARTPTS)/{sp},fps={fps},{crf}scale={W}:{H},setsar=1,"
                   f"tpad=stop_mode=clone:stop_duration=2,trim=end_frame={round(ln * fps)},setpts=PTS-STARTPTS[v{i}]")
         if i:
             cuts.append(round(c, 4))
@@ -661,6 +794,7 @@ def assemble(plan_path, out):
         '-c:v', 'libx264', '-crf', '15', '-preset', 'fast', '-pix_fmt', 'yuv420p', out])
     meta = {'dur': round(c, 4), 'trans': [dict(t_, t=cuts[i], len=dl[i + 1] if t_['type'] in XF_EXPR else t_.get('len', 0.3))
                                           for i, t_ in enumerate(trans)]}
+    meta.update({k_: P[k_] for k_ in ('beats', 'lights') if k_ in P})     # نبضات + مصابيح (بوقت المونتاج)
     json.dump(meta, open(out + '.plan.json', 'w'), ensure_ascii=False, indent=1)
     print(f'✅ {out} · {c:.2f} ث · {len(shots)} لقطة · {", ".join(t_["type"] for t_ in trans)}\n   ← apply … --plan {out}.plan.json')
 
