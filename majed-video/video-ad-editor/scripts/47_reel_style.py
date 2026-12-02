@@ -6,7 +6,8 @@
   python3 47_reel_style.py list
   python3 47_reel_style.py apply <id|a+b|file.json> <in.mp4> <out.mp4>
         [--strength 0.8] [--cuts auto|none|2.9,5.2] [--handle @x] [--wa 98880043] [--no-end] [--no-mark]
-        [--badge logo.png@3.0[@540,330,420]] …                  (ملصق ماركة بطلعة التوهّج، يتكرر)
+        [--badge logo.png@<وقت القطعة>[@540,330,420]] …         (شعار ماركة بطلعة التوهّج، يتكرر)
+        [--smoke 0,8.3] [--end-at 16.3]                         (دخان يمسح الكادر · بداية الختام)
   python3 47_reel_style.py preview <id> <in.mp4> <out.jpg> [--at 1,4,8] [نفس خيارات apply]
 
 يأخذ الأسلوب بس: لا يقص من الريل الأصلي ولا يستخدم شعاراته ولا موسيقاه.
@@ -299,6 +300,40 @@ def build_grade(st, sample, k):
     return M.astype(np.float32), o.astype(np.float32)
 
 
+def hex2f(h):
+    h = h.lstrip('#')
+    return np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)], np.float32) / 255
+
+
+def grad_lut(stops):
+    """خريطة «إضاءة ← لون» من ألوان الريل: الأسود يصير أغمق لون بالريل، والأبيض أفتح لون فيه."""
+    cols = sorted((hex2f(h) for h in stops), key=lambda c: float(c @ FWD[0]))
+    ys = np.array([float(c @ FWD[0]) for c in cols])
+    xs = (ys - ys[0]) / max(1e-3, ys[-1] - ys[0])
+    v = np.linspace(0, 1, 256)
+    return np.stack([np.interp(v, xs, [c[i] for c in cols]) for i in range(3)], 1).astype(np.float32)
+
+
+def fbm(h, w, seed, octaves=5):
+    """ضباب/دخان عشوائي ناعم (طبقات نويز)."""
+    rng = np.random.default_rng(seed)
+    out, amp, tot = np.zeros((h, w), np.float32), 1.0, 0.0
+    for o in range(octaves):
+        s = 3 * 2 ** o
+        n = rng.random((s + 1, max(2, int(s * w / h) + 1)))
+        out += np.asarray(Image.fromarray((n * 255).astype(np.uint8)).resize((w, h), Image.BICUBIC), np.float32) / 255 * amp
+        tot += amp
+        amp *= 0.55
+    return out / tot
+
+
+def zoom_frame(img, z, W, H):
+    if abs(z - 1) < 1e-3:
+        return img
+    cx, cy = W / 2, H / 2
+    return img.transform((W, H), Image.AFFINE, (1 / z, 0, cx - cx / z, 0, 1 / z, cy - cy / z), resample=Image.BILINEAR)
+
+
 def run_apply(spec, src, dst, args, only_times=None):
     st = load_style(spec)
     W, H, fps, dur = probe(src)
@@ -308,18 +343,45 @@ def run_apply(spec, src, dst, args, only_times=None):
 
     cuts_arg = args.get('cuts', 'auto')
     cuts = [] if cuts_arg == 'none' else scene_cuts(src) if cuts_arg == 'auto' else [float(x) for x in cuts_arg.split(',')]
+    bounds = [0.0] + sorted(cuts) + [dur]
     tr = st.get('transition', {})
+    shot = st.get('shot')            # دخول اللقطة (غباش ← وضوح + زوم) — لو موجود يحل محل انتقال البلور القديم
+    look = st.get('look', {})
     end = st.get('end', {})
     end_len = 0 if args.get('no_end') else float(end.get('len', 0) or 0)
-    end_at = dur - end_len if end_len else None
+    end_at = float(args['end_at']) if 'end_at' in args else (dur - end_len if end_len else None)
     tr_len, tr_rad = float(tr.get('len', 0.3)), float(tr.get('radius', 28)) * W / 1080
+    sc_ = W / 1080
 
+    # ---- طبقات ثابتة ----
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
     rr = np.sqrt(((xx - W / 2) / (W / 2)) ** 2 + ((yy - H / 2) / (H / 2)) ** 2) / math.sqrt(2)
     vig = (1 - float(st['post'].get('vignette', 0)) * np.clip((rr - 0.35) / 0.65, 0, 1) ** 1.6)[..., None].astype(np.float32)
+    lut = grad_lut(look['map']) if look.get('map') else None
+    mix = float(look.get('map_mix', 0.5))
+    con = float(look.get('contrast', 1.0))
+    hz = look.get('haze')
+    haze = None
+    if hz:
+        g = np.clip(1 - (yy[:, :1] / (H * hz.get('height', 0.5))), 0, 1) ** 1.5
+        haze = (g[..., None] * hex2f(hz.get('color', '#F3D2B0')) * float(hz.get('amount', 0.3))).astype(np.float32)
+    lk = look.get('leak')
+    leak = None
+    if lk:
+        px_, py_ = lk.get('pos', [0.85, 0.05])
+        d = np.sqrt(((xx - px_ * W) / W) ** 2 + ((yy - py_ * H) / W) ** 2)
+        leak = (np.exp(-(d / lk.get('radius', 0.55)) ** 2)[..., None] * hex2f(lk.get('color', '#FF9A3C'))).astype(np.float32)
+    bl = look.get('bloom')
     del yy, xx, rr
     grain = float(st['post'].get('grain', 0))
     rng = np.random.default_rng(7)
+
+    sm = st.get('smoke', {})
+    smoke_at = [float(x) for x in args['smoke'].split(',')] if args.get('smoke') else []
+    sh_, sw_ = H // 4, W // 4
+    smoke_n = [fbm(sh_, sw_ * 2, 11), fbm(sh_, sw_ * 2, 23)] if smoke_at else None
+    smoke_c = hex2f(sm.get('color', '#F6E7D6'))
+    ygrad = np.linspace(1, 0.35, sh_, dtype=np.float32)[:, None]
 
     handle = args.get('handle', '@repair_painting_cars')
     wm = st.get('watermark', {})
@@ -335,40 +397,91 @@ def run_apply(spec, src, dst, args, only_times=None):
     end_wa = text_img(f'واتساب ‎{wa}‎' if RAQM else f'WhatsApp {wa}', int(W * 0.034),
                       color=(242, 195, 49, 255)) if wa else None
 
+    bd = st.get('badge', {})
     badges = []
     for b in args.get('badges', []):
         p = b.split('@')
-        t0 = float(p[1])
+        ts = float(p[1])
         x, y, sz = (p[2].split(',') + [None] * 3)[:3] if len(p) > 2 else (None, None, None)
         sz = int(sz or W * 0.4)
-        nxt = [c for c in cuts if c > t0 + 0.2]
+        t0 = ts + float(bd.get('delay', 0))
+        nxt = [c for c in cuts if c > ts + 0.2]
         t1 = min(nxt[0] if nxt else dur, end_at or dur)
         hal, body = badge_layers(p[0], sz)
         badges.append((t0, t1, int(x or W / 2), int(y or H * 0.17), hal, body))
-    bd = st.get('badge', {})
+
+    def shot_of(t):
+        i = max(j for j in range(len(bounds) - 1) if bounds[j] <= t + 1e-6)
+        return bounds[i], bounds[i + 1] - bounds[i]
 
     def render(img, t):
-        f = img.astype(np.float32) / 255
+        s0, L = shot_of(t)
+        lt = t - s0
+        pil = Image.fromarray(img)
+        if shot:
+            e = shot.get('entry', {})
+            el = float(e.get('len', 0.45))
+            z = 1 + (float(e.get('zoom', 1.0)) - 1) * (1 - ease(lt / el)) + float(shot.get('push', 0)) * min(1, lt / max(L, 0.1))
+            pil = zoom_frame(pil, z, W, H)
+        f = np.asarray(pil, np.float32) / 255
         f = f @ M.T + o
+        if lut is not None:
+            Y = np.clip((f @ FWD[0] - 0.5) * con + 0.5, 0, 1)
+            gm = lut[(Y * 255).astype(np.uint8)]
+            f = f * (1 - mix) + gm * mix
+        if bl:
+            Y = f @ FWD[0]
+            hl = np.clip((Y - bl.get('thr', 0.7)) / (1 - bl.get('thr', 0.7)), 0, 1)
+            hb = Image.fromarray((hl * 255).astype(np.uint8)).resize((W // 4, H // 4), Image.BILINEAR).filter(
+                ImageFilter.GaussianBlur(10 * sc_)).resize((W, H), Image.BILINEAR)
+            f = f + (np.asarray(hb, np.float32) / 255)[..., None] * hex2f(bl.get('color', '#FFB070')) * float(bl.get('amount', 0.3))
+        if haze is not None:
+            f = 1 - (1 - np.clip(f, 0, 1)) * (1 - haze)
+        if leak is not None:
+            pulse = float(lk.get('amount', 0.25)) * (0.8 + 0.2 * math.sin(t * 1.3))
+            f = 1 - (1 - np.clip(f, 0, 1)) * (1 - leak * pulse)
         f *= vig
         if grain:
             f += rng.normal(0, grain, (H, W, 1)).astype(np.float32)
+        # دخان يمسح الكادر (افتتاح / بين لقطتين)
+        for s_t in smoke_at:
+            L_ = float(sm.get('len', 0.9))
+            p_ = (t - s_t) / L_
+            if 0 <= p_ <= 1:
+                c = math.sin(math.pi * p_)
+                off = int(p_ * sw_ * 0.8)
+                n = 0.6 * smoke_n[0][:, off:off + sw_] + 0.4 * smoke_n[1][:, sw_ - off // 2: 2 * sw_ - off // 2]
+                m = np.clip((n * ygrad + c * float(sm.get("density", 0.5)) - 0.72) * 3.0, 0, 1) * c * float(sm.get("opacity", 0.85))
+                mm = np.asarray(Image.fromarray((m * 255).astype(np.uint8)).resize((W, H), Image.BICUBIC), np.float32)[..., None] / 255
+                f = f * (1 - mm) + smoke_c * mm
         if end_at is not None and t >= end_at:
             d = ease((t - end_at) / 0.4) * float(end.get('dim', 0.55))
             g = f.mean(2, keepdims=True)
             f = (f * 0.75 + g * 0.25) * (1 - d)
         out = Image.fromarray((np.clip(f, 0, 1) * 255).astype(np.uint8))
-        # الانتقال: يتغبّش ويضوي شوي حول القطعة (بلور) أو يضوي بس (فلاش)
-        if tr.get('kind') in ('blur', 'flash'):
+        if shot:
+            e = shot.get('entry', {})
+            el = float(e.get('len', 0.45))
+            k_ = 1 - ease(lt / el)
+            r = float(e.get('blur', 0)) * sc_ * k_
+            if r > 0.4:
+                sm4 = out.resize((W // 4, H // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(r / 4)).resize((W, H), Image.BILINEAR)
+                out = Image.blend(out, sm4, min(1.0, k_ * 1.3))
+            lift = float(e.get('lift', 0)) * (1 - ease(lt / (el * 1.15)))
+            if lift > 0.01:
+                arr = np.asarray(out, np.float32)
+                tint = hex2f(e.get('lift_color', '#F6E2CC')) * 255
+                out = Image.fromarray(np.clip(arr + (tint - arr) * lift, 0, 255).astype(np.uint8))
+        elif tr.get('kind') in ('blur', 'flash'):
             near = min((abs(t - c) for c in cuts), default=9)
             if near < tr_len / 2:
                 a = 1 - near / (tr_len / 2)
                 if tr['kind'] == 'blur':
                     z = 1 + 0.04 * a
-                    sm = out.resize((W // 4, H // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(tr_rad * a / 4))
-                    sm = sm.resize((int(W * z), int(H * z)), Image.BILINEAR)
-                    ox, oy = (sm.width - W) // 2, (sm.height - H) // 2
-                    out = Image.blend(out, sm.crop((ox, oy, ox + W, oy + H)), min(1.0, a * 1.2))
+                    s4 = out.resize((W // 4, H // 4), Image.BILINEAR).filter(ImageFilter.GaussianBlur(tr_rad * a / 4))
+                    s4 = s4.resize((int(W * z), int(H * z)), Image.BILINEAR)
+                    ox, oy = (s4.width - W) // 2, (s4.height - H) // 2
+                    out = Image.blend(out, s4.crop((ox, oy, ox + W, oy + H)), min(1.0, a * 1.2))
                 arr = np.asarray(out, np.float32)
                 out = Image.fromarray(np.clip(arr + (255 - arr) * 0.18 * a, 0, 255).astype(np.uint8))
         out = out.convert('RGBA')
@@ -378,7 +491,7 @@ def run_apply(spec, src, dst, args, only_times=None):
                 sc = 1.08 - 0.08 * kk
                 b2 = body.resize((int(body.width * sc), int(body.height * sc)), Image.LANCZOS)
                 if kk < 0.97:
-                    b2 = b2.filter(ImageFilter.GaussianBlur((1 - kk) * 14))
+                    b2 = b2.filter(ImageFilter.GaussianBlur((1 - kk) * float(bd.get('blur', 14)) * sc_))
                 paste(out, hal, x, y, kk * bd.get('halo', 0.55))
                 paste(out, b2, x, y, kk)
         if mark and (end_at is None or t < end_at - 0.1):
@@ -444,7 +557,7 @@ def parse_opts(argv):
         elif a in ('--no-end', '--no-mark'):
             o[a[2:].replace('-', '_')] = True; i += 1
         elif a.startswith('--') and i + 1 < len(argv):
-            o[a[2:]] = argv[i + 1]; i += 2
+            o[a[2:].replace('-', '_')] = argv[i + 1]; i += 2
         else:
             i += 1
     return o
