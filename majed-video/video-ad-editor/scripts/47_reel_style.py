@@ -10,6 +10,7 @@
         [--badge logo.png@<وقت القطعة>[@540,330,420]] …         (شعار ماركة بطلعة التوهّج، يتكرر)
         [--smoke 0,8.3] [--end-at 16.3]                         (دخان يمسح الكادر · بداية الختام)
         [--natural]                                             (ألوان الفيديو الأصلية — الحركة والنقلات بس)
+        [--title "PAINT|*& BODYWORK@t0@t1[@y][@size]"] …        (عنوان إنجليزي كبير متحرك · * = سطر ذهبي)
   python3 47_reel_style.py preview <id> <in.mp4> <out.jpg> [--at 1,4,8] [نفس خيارات apply]
 
 يأخذ الأسلوب بس: لا يقص من الريل الأصلي ولا يستخدم شعاراته ولا موسيقاه.
@@ -460,6 +461,79 @@ def draw_lights(f, L, t, fps, beats, W, H):
     return f
 
 
+FONT_EN = os.path.join(SKILL, 'motion/fonts/Anton-Regular.ttf')   # عناوين إنجليزي كبيرة (OFL)
+
+
+def make_title(spec, W, H, beats):
+    """--title "LINE 1|*LINE 2@t0@t1[@y][@size]" — سطر يبدأ بـ* يطلع ذهبي. حروف تنزل وحدة ورا الثانية."""
+    p = spec.split('@')
+    text, t0, t1 = p[0].replace('_', ' '), float(p[1]), float(p[2])     # _ = مسافة (أسهل بسطر الأوامر)
+    y = float(p[3]) if len(p) > 3 and p[3] else H * 0.62
+    size = int(float(p[4]) if len(p) > 4 and p[4] else 170 * W / 1080)
+    f = ImageFont.truetype(FONT_EN, size)
+    pad = size // 3
+    letters, k = [], 0
+    lines = text.split('|')
+    lh = size * 1.12
+    y0 = y - lh * (len(lines) - 1) / 2
+    widths = []
+    for li, line in enumerate(lines):
+        gold = line.startswith('*')
+        line = line.lstrip('*')
+        col = (242, 195, 49, 255) if gold else (255, 255, 255, 255)
+        x = W / 2 - f.getlength(line) / 2
+        widths.append((x, f.getlength(line)))
+        for ch in line:
+            adv = f.getlength(ch)
+            if ch.strip():
+                im = Image.new('RGBA', (int(adv) + pad * 2, int(size * 1.35) + pad * 2), (0, 0, 0, 0))
+                ImageDraw.Draw(im).text((pad, pad + size * 0.05), ch, font=f, fill=(0, 0, 0, 150))
+                im = im.filter(ImageFilter.GaussianBlur(size * 0.045))
+                ImageDraw.Draw(im).text((pad, pad), ch, font=f, fill=col)
+                letters.append({'im': im, 'x': x - pad, 'y': y0 + li * lh - size * 0.62 - pad, 'k': k})
+            k += 1
+            x += adv
+    bar_y = y0 + (len(lines) - 1) * lh + size * 0.62
+    bx, bw = widths[-1]
+    return {'t0': t0, 't1': t1, 'letters': letters, 'size': size, 'bar': (bx, bar_y, bw), 'n': k}
+
+
+def draw_title(out, T, t):
+    if not (T['t0'] <= t < T['t1']):
+        return out
+    st_in, st_out, s = 0.022, 0.012, T['size']
+    for L in T['letters']:
+        p = (t - T['t0'] - L['k'] * st_in) / 0.28
+        if p <= 0:
+            continue
+        p = min(1.0, p)
+        back = 1 + 2.2 * (p - 1) ** 3 + 1.2 * (p - 1) ** 2      # ease-out-back (ارتداد خفيف)
+        dy = (1 - back) * s * 0.6
+        a = min(1.0, p * 2.5)
+        q = (t - (T['t1'] - 0.26) - L['k'] * st_out) / 0.18
+        if q > 0:
+            q = min(1.0, q)
+            dy -= ease(q) * s * 0.55
+            a *= 1 - q
+        if a <= 0.01:
+            continue
+        im = L['im']
+        sc = 1.25 - 0.25 * p
+        if abs(sc - 1) > 0.01:
+            im = im.resize((int(im.width * sc), int(im.height * sc)), Image.BILINEAR)
+        if p < 0.6:
+            im = im.filter(ImageFilter.GaussianBlur((0.6 - p) * s * 0.06))
+        cx = L['x'] + L['im'].width / 2
+        cy = L['y'] + L['im'].height / 2 + dy
+        paste(out, im, cx, cy, a)
+    bx, by, bw = T['bar']     # خط ذهبي ينمسح تحت آخر سطر
+    kb = ease((t - T['t0'] - 0.18) / 0.3) * (1 - ease((t - (T['t1'] - 0.22)) / 0.15))
+    if kb > 0.01:
+        bar = Image.new('RGBA', (max(1, int(bw * kb)), max(3, int(s * 0.055))), (242, 195, 49, 255))
+        out.alpha_composite(bar, (int(bx + bw / 2 - bar.width / 2), int(by)))
+    return out
+
+
 def roll_zoom(deg, W, H):
     """أقل زوم يخفي زوايا الكادر لما يميل بـdeg درجة."""
     th = math.radians(abs(deg))
@@ -491,6 +565,7 @@ def run_apply(spec, src, dst, args, only_times=None):
     scan_mask = ((np.arange(H) % max(4, int(12 * W / 1080))) < max(2, int(5 * W / 1080))).astype(np.float32)[:, None, None]
     beats = plan.get('beats', []) if plan else []
     ghosts = [make_ghost(src, x, W, H, fps) for x in trans if x['type'] == 'ghost']
+    titles = [make_title(s_, W, H, beats) for s_ in args.get('titles', [])]
     lights = [track_lights(src, L_, W, H, fps) for L_ in (plan.get('lights', []) if plan else [])]
     if ghosts or lights:
         print(f'   سيارة من سيارة: {len(ghosts)} · إضاءات متتبَّعة: {len(lights)}', flush=True)
@@ -706,6 +781,8 @@ def run_apply(spec, src, dst, args, only_times=None):
                     b2 = b2.filter(ImageFilter.GaussianBlur((1 - kk) * float(bd.get('blur', 14)) * sc_))
                 paste(out, hal, x, y, kk * bd.get('halo', 0.55))
                 paste(out, b2, x, y, kk)
+        for T_ in titles:
+            out = draw_title(out, T_, t)
         if mark and (end_at is None or t < end_at - 0.1):
             icon, txt, s = mark
             px, py = wm['pos'][0] * W, wm['pos'][1] * H
@@ -813,6 +890,8 @@ def parse_opts(argv):
         a = argv[i]
         if a == '--badge':
             o['badges'].append(argv[i + 1]); i += 2
+        elif a == '--title':
+            o.setdefault('titles', []).append(argv[i + 1]); i += 2
         elif a in ('--no-end', '--no-mark', '--natural'):
             o[a[2:].replace('-', '_')] = True; i += 1
         elif a.startswith('--') and i + 1 < len(argv):
