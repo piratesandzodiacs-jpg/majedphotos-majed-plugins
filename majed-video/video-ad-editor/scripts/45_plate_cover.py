@@ -187,6 +187,18 @@ def load_cover(path):
     return im
 
 
+def fit_cover(img, aspect, H=600):
+    """تصميم الكراج بنسبته الأصلية داخل لوحة بنسبتها هي (طلب صاحب الكراج 2 ديسمبر):
+    بلا مطّ ولا تشويه — يتوسّط على أسود (لون خلفية التصميم) بعرض اللوحة تقريباً."""
+    Wd = max(int(H * 0.8), int(round(H * aspect)))
+    out = np.zeros((H, Wd, 3), np.uint8)
+    s = min(Wd * 0.97 / img.shape[1], H * 0.97 / img.shape[0])
+    r = cv2.resize(img, (max(1, int(img.shape[1] * s)), max(1, int(img.shape[0] * s))), interpolation=cv2.INTER_AREA)
+    y, x = (H - r.shape[0]) // 2, (Wd - r.shape[1]) // 2
+    out[y:y + r.shape[0], x:x + r.shape[1]] = r
+    return out
+
+
 def pick_cover(covers, w, h):
     """أقرب تصميم لنسبة اللوحة (اللوحات الخلفية القصيرة تاخذ التصميم القصير)."""
     if not covers:
@@ -646,7 +658,8 @@ def cmd_track(a):
         seg = smooth_quads(seg, idx)
         final.update(seg)
         pw, ph = quad_size(an[0][1])
-        designs[sg] = custom if custom is not None else plate_design(ars[0] if ars else pw / ph, a.logo, full)
+        asp = ars[0] if ars else pw / ph
+        designs[sg] = fit_cover(custom, asp) if custom is not None else plate_design(asp, a.logo, full)
         seg_info[sg] = (an[0][0], an[0][1], ars[0] if ars else pw / ph)
     # غباش الفوكس لكل لقطة: نفس اللوحة (نفس النسبة) واضحة بلقطة ثانية؟ نقارن فيها. وإلا نقيس حدّة الحواف.
     sharp = {}

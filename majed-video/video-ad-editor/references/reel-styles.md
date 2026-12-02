@@ -41,7 +41,7 @@ python3 scripts/47_reel_style.py apply golden-desert <work>/montage.mp4 <work>/s
 |---|---|
 | `--strength 0.8` | قوة نقل الألوان (0 = بدون · 1 = نفس الريل). مقاطع ليل/داخل الكراج: 0.5–0.6 |
 | `--cuts auto` | القطعات للانتقالات (`auto` يكشفها · `none` · `2.9,5.2,…` من `montage.json`) |
-| `--badge logo.png@t[@x,y,size]` | شعار ماركة يطلع بالتوهّج من `t` لين القطعة الجاية. يتكرر لكل لقطة سيارة |
+| `--badge logo.png@t[@x,y,size]` | شعار ماركة يطلع بالتوهّج من `t` لين القطعة الجاية. يتكرر لكل لقطة سيارة. الجاهز (بلا خلفية): `brand/cars/{porsche,nissan,gmc,jeep}.png`. حطه على مساحة فاضية (سقف، جدار) فوق السيارة، و`t` = القطعة + 0.15 |
 | `--handle` · `--wa` | الافتراضي `@repair_painting_cars` · `98880043` |
 | `--no-end` · `--no-mark` | بدون ختام · بدون علامة الحساب |
 
