@@ -11,7 +11,7 @@ endcard.json:
              "numbers":["98880043","94980880","24455888"],
              "line1":"SEND A PHOTO OF THE DAMAGE ON WHATSAPP","line2":"WE'LL REPLY WITH A PRICE",
              "address":"AL MAABILAH INDUSTRIAL AREA · ST. 1 · MUSCAT"},
-  "dim":0.42 }
+  "dim":0.42 }   ← "times" بكل مشهد = أوقات دخول العناصر (على النبضات)
 الخلفية فيديو (يتعتّم ويتغبّش شوي حتى النص ينقرا). كلمة تبدأ بـ* = ذهبي.
 """
 import json, math, os, subprocess, sys
@@ -274,6 +274,10 @@ def main():
     l2 = text_im(B.get('line2', ''), font(W * 0.036, 'Black'), GOLD)
     addr = text_im(B.get('address', ''), font(W * 0.027, 'Bold'), WHITE)
     pin = pin_glyph(int(W * 0.036), (220, 60, 60))
+    # أوقات دخول كل عنصر (ثواني من بداية المشهد) — على نبضات الموسيقى لو حطيتها بـ"times"
+    TA = {'ring': 0.08, 'follow': [0.42, 0.52, 0.62], **A.get('times', {})}
+    TB = {'phone': 0.1, 'title': [0.22, 0.34], 'ribbon': 0.35, 'numbers': [0.6, 0.78, 0.96], 'lines': [1.25, 1.4],
+          'address': 1.6, **B.get('times', {})}
     flash_col = Image.new('RGBA', (W, H), (255, 244, 230, 255))
     black = Image.new('RGBA', (W, H), (0, 0, 0, 255))
 
@@ -287,7 +291,7 @@ def main():
         cx, cy = W / 2, H * 0.47
         out_k = 1 - ease((lt - (D - 0.22)) / 0.2)
         paste(o, haloA, cx, cy, ease(lt / 0.4) * out_k * (0.85 + 0.15 * math.sin(lt * 6)))
-        ra = ease((lt - 0.08) / 0.35) * out_k
+        ra = ease((lt - TA['ring']) / 0.35) * out_k
         if ra > 0.01:                       # النص الدائري يلف حول الشعار
             ang = math.radians(-90) + lt * math.radians(48)
             for im, adv in ring:
@@ -302,7 +306,7 @@ def main():
             lg = lg.filter(ImageFilter.GaussianBlur((0.3 - lt) * 40))
         paste(o, lg, cx, cy - W * 0.02, min(1, lt / 0.18) * out_k)
         for k, (im, dx) in enumerate(fol):          # Follow for more — كلمة كلمة
-            p = (lt - 0.42 - k * 0.1) / 0.25
+            p = (lt - TA['follow'][min(k, len(TA['follow']) - 1)]) / 0.25
             if p > 0:
                 paste(o, scaled(im, 1.45 - 0.45 * back(p)), cx + dx, H * 0.69, min(1, p * 3) * out_k)
         fl = max(0.0, 1 - lt / 0.22) * 0.9 + max(0.0, (lt - (D - 0.12)) / 0.12) * 0.9   # ومضة دخول/خروج
@@ -314,36 +318,36 @@ def main():
         o = bg_treat(img, 0.6)
         p = ease(lt / 0.35)
         paste(o, scaled(logoB, 0.8 + 0.2 * p), W / 2, H * 0.165 - (1 - p) * H * 0.04, p)
-        if lt > 0.1:                         # أيقونة التلفون + نبض
-            if lt > 0.4:
+        if lt > TB['phone']:                 # أيقونة التلفون + نبض
+            if lt > TB['phone'] + 0.3:
                 for k in range(2):
-                    ph = (lt - 0.4 + k * 0.5) % 1.0
+                    ph = (lt - TB['phone'] - 0.3 + k * 0.5) % 1.0
                     rr_ = W * (0.1 + 0.12 * ph)
                     rg = Image.new('RGBA', (int(rr_ * 2 + 8),) * 2, (0, 0, 0, 0))
                     ImageDraw.Draw(rg).ellipse([4, 4, rr_ * 2 + 4, rr_ * 2 + 4], outline=(*GOLD, int(200 * (1 - ph))),
                                                width=max(2, int(W * 0.006)))
-                    paste(o, rg, W / 2, H * 0.28, min(1, (lt - 0.4) * 3))
-            paste(o, scaled(phone, max(0.05, back((lt - 0.1) / 0.35))), W / 2, H * 0.28, min(1, (lt - 0.1) * 4))
+                    paste(o, rg, W / 2, H * 0.28, min(1, (lt - TB['phone'] - 0.3) * 3))
+            paste(o, scaled(phone, max(0.05, back((lt - TB['phone']) / 0.35))), W / 2, H * 0.28, min(1, (lt - TB['phone']) * 4))
         for k, (im, dx) in enumerate(title):         # Contact us
-            p = (lt - 0.22 - k * 0.12) / 0.28
+            p = (lt - TB['title'][min(k, len(TB['title']) - 1)]) / 0.28
             if p > 0:
                 paste(o, scaled(im, 1.4 - 0.4 * back(p)), W / 2 + dx, H * 0.38, min(1, p * 3))
-        p = ease((lt - 0.35) / 0.35)                  # الشريط الأحمر يدخل ويتحرك
+        p = ease((lt - TB['ribbon']) / 0.35)          # الشريط الأحمر يدخل ويتحرك
         if p > 0:
             off = int((lt * W * 0.22) % unit_w)
             seg = strip.crop((off, 0, off + int(W * 1.3), strip.height)).rotate(3, resample=Image.BICUBIC, expand=True)
             paste(o, seg, W / 2 - (1 - p) * W * 1.3, H * 0.452, 1)
         for k, nb in enumerate(nums):                 # الأرقام تنزلق وحدة ورا الثانية
-            p = (lt - 0.6 - k * 0.18) / 0.4
+            p = (lt - TB['numbers'][min(k, len(TB['numbers']) - 1)]) / 0.4
             if p > 0:
                 e = back(p)
                 paste(o, nb, W * 0.52 + (1 - e) * W * 0.9, H * (0.516 + 0.07 * k) + math.sin(lt * 2.2 + k) * H * 0.002,
                       min(1, p * 2.5))
         for k, (im, y) in enumerate([(l1, 0.706), (l2, 0.732)]):
-            p = ease((lt - 1.25 - k * 0.15) / 0.35)
+            p = ease((lt - TB['lines'][k]) / 0.35)
             if p > 0:
                 paste(o, im, W / 2, H * y + (1 - p) * H * 0.02, p)
-        p = ease((lt - 1.6) / 0.35)
+        p = ease((lt - TB['address']) / 0.35)
         if p > 0:
             paste(o, pin, W / 2 - addr.width / 2 + pin.width * 0.2, H * 0.773, p)
             paste(o, addr, W / 2 + pin.width * 0.5, H * 0.773 + (1 - p) * H * 0.015, p)
