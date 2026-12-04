@@ -509,8 +509,11 @@ def render(a):
         for b in range(*seg['beats']):
             seg_by_beat[b] = (i, seg)
 
-    def beat_of(t):
-        return int(math.floor((t - BEAT0) / BEAT + 1e-6))
+    def beat_of(fi):  # same rounding as the shot frame ranges, so beats and shots always agree
+        b = int(math.floor((fi / FPS - BEAT0) / BEAT)) - 1
+        while int(round(T(b + 1) * FPS)) <= fi:
+            b += 1
+        return b
 
     # a red band sweeps across every change of segment or page (not on the quick cuts inside one)
     cut_times = [T(b) for b in sorted({s['beats'][0] for s in SEGMENTS} | {MONTAGE_START} | {p[1] for p in PAGES})]
@@ -733,7 +736,7 @@ def render(a):
 
     def frame_at(fi):
         t = fi / FPS
-        b = beat_of(t)
+        b = beat_of(fi)
         if b < INTRO_END:
             img = intro(t)
         elif b >= OUTRO_START:
