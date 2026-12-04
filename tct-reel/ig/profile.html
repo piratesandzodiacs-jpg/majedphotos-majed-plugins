@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:Serif;src:url(../fonts/DMSerifDisplay.ttf)}
+@font-face{font-family:Sans;src:url(../fonts/Inter.ttf)}
+body{margin:0;background:#ddd;font-family:Sans}
+#board{width:1200px;height:1400px;position:relative;background:radial-gradient(120% 80% at 30% 30%,#F8F3EA 0%,#EFE7D8 70%,#E6DBC6 100%);overflow:hidden}
+.phone{position:absolute;left:90px;top:70px;width:446px;height:1260px;border-radius:58px;background:#111;box-shadow:0 40px 80px rgba(60,35,15,.35),inset 0 0 0 2px #333;padding:8px;box-sizing:border-box}
+.screen{width:430px;height:1244px;border-radius:50px;background:#fff;overflow:hidden;position:relative;color:#000}
+.island{position:absolute;left:50%;top:11px;width:122px;height:34px;border-radius:20px;background:#000;transform:translateX(-50%);z-index:5}
+.status{height:54px;display:flex;align-items:center;justify-content:space-between;padding:6px 34px 0 46px;font-weight:600;font-size:16px;box-sizing:border-box}
+.nav{height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 16px}
+.uname{font-weight:700;font-size:21px;display:flex;align-items:center;gap:6px}
+.navic{display:flex;gap:22px}
+.navic svg{width:26px;height:26px}
+.top{display:flex;align-items:center;padding:8px 16px 0}
+.ring{width:92px;height:92px;border-radius:50%;background:conic-gradient(#F58529,#DD2A7B,#8134AF,#515BD4,#F58529);display:flex;align-items:center;justify-content:center;flex:none}
+.av{width:86px;height:86px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;box-shadow:inset 0 0 0 3px #fff}
+.av img{width:64px}
+.stats{flex:1;display:flex;justify-content:space-around;text-align:center;padding-left:12px}
+.stats b{display:block;font-size:18px}
+.stats span{font-size:14px}
+.bio{padding:10px 16px 0;font-size:14.5px;line-height:1.38}
+.bio .n{font-weight:700}
+.bio .cat{color:#737373}
+.bio .lnk{color:#00376B;font-weight:600}
+.btns{display:flex;gap:6px;padding:12px 16px 0}
+.btn{flex:1;height:34px;border-radius:9px;background:#EFEFEF;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:14px}
+.btn.blue{background:#0095F6;color:#fff}
+.hl{display:flex;gap:14px;padding:16px 16px 4px;overflow:hidden}
+.h{width:66px;text-align:center;font-size:12px;flex:none}
+.hc{width:64px;height:64px;border-radius:50%;box-shadow:0 0 0 1.5px #ddd;border:3px solid #fff;display:flex;align-items:center;justify-content:center;margin-bottom:6px;box-sizing:border-box}
+.hc svg{width:28px;height:28px}
+.tabs{display:flex;border-bottom:1px solid #eee;margin-top:10px}
+.tab{flex:1;height:46px;display:flex;align-items:center;justify-content:center;position:relative}
+.tab svg{width:24px;height:24px}
+.tab.on:after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:1.5px;background:#000}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1.5px}
+.tile{aspect-ratio:3/4;position:relative;overflow:hidden;background:#eee}
+.tile img{width:100%;height:100%;object-fit:cover}
+.tile .badge{position:absolute;right:7px;top:7px;width:20px;height:20px}
+.tabbar{position:absolute;left:0;right:0;bottom:0;height:84px;background:#fff;border-top:1px solid #eee;display:flex;justify-content:space-around;padding-top:12px;box-sizing:border-box}
+.tabbar svg{width:27px;height:27px}
+.tabbar .me{width:28px;height:28px;border-radius:50%;box-shadow:0 0 0 2px #000;background:#fff;display:flex;align-items:center;justify-content:center}
+.tabbar .me img{width:20px}
+.side{position:absolute;left:620px;top:120px;width:500px;color:#1E130C}
+.side .k{font-weight:700;font-size:16px;letter-spacing:6px;color:#C8282E}
+.side h1{font-family:Serif;font-weight:400;font-size:64px;line-height:1.02;margin:14px 0 30px}
+.row{display:flex;gap:18px;align-items:flex-start;margin-bottom:17px}
+.num{width:40px;height:40px;border-radius:50%;background:#1E130C;color:#F8F3EA;font-weight:700;font-size:17px;display:flex;align-items:center;justify-content:center;flex:none}
+.row b{display:block;font-size:20px;margin-bottom:2px}
+.row span{font-size:16px;color:#6B5D50}
+.note{margin-top:26px;font-size:15px;color:#7A6A5A;line-height:1.5;border-top:1px solid rgba(30,19,12,.15);padding-top:18px}
+</style></head>
+<body>
+<div id="board">
+ <div class="phone"><div class="screen">
+  <div class="island"></div>
+  <div class="status"><span>9:41</span><span style="display:flex;gap:6px;align-items:center">
+    <svg width="18" height="12" viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2.5" width="3" height="9.5" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+    <svg width="26" height="13" viewBox="0 0 26 13"><rect x=".5" y=".5" width="22" height="12" rx="3.5" fill="none" stroke="#000" opacity=".4"/><rect x="2" y="2" width="17" height="9" rx="2"/><rect x="23.5" y="4" width="2" height="5" rx="1" opacity=".4"/></svg></span></div>
+  <div class="nav"><div class="uname">topcolourstrading <svg width="14" height="14" viewBox="0 0 24 24"><path d="M5 9l7 7 7-7" fill="none" stroke="#000" stroke-width="2.6" stroke-linecap="round"/></svg></div>
+   <div class="navic"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="#000" stroke-width="2"/><path d="M12 8v8M8 12h8" stroke="#000" stroke-width="2" stroke-linecap="round"/></svg>
+   <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" stroke="#000" stroke-width="2" stroke-linecap="round"/></svg></div></div>
+  <div class="top"><div class="ring"><div class="av"><img src="../logo.png"></div></div>
+   <div class="stats"><div><b>9</b><span>posts</span></div><div><b>0</b><span>followers</span></div><div><b>0</b><span>following</span></div></div></div>
+  <div class="bio"><div class="n">Top Colours Trading LLC</div><div class="cat">Automotive Paint Supplier</div>
+   Automotive Paint &amp; Refinish Supplies<br>Sikkens · PPG · Octoral · Hymax &amp; more<br>📍 Mabelah Industrial Area 6, Muscat<br><span class="lnk">wa.me/96895170730</span></div>
+  <div class="btns"><div class="btn blue">Follow</div><div class="btn">Message</div><div class="btn">Contact</div></div>
+  <div class="hl" id="hl"></div>
+  <div class="tabs"><div class="tab on"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" fill="none" stroke="#000" stroke-width="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18" stroke="#000" stroke-width="2"/></svg></div>
+   <div class="tab"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="#737373" stroke-width="2"/><path d="M3 8h18M9 3l3 5M15 3l3 5" stroke="#737373" stroke-width="2"/><path d="M10 11v6l5-3z" fill="#737373"/></svg></div>
+   <div class="tab"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3" fill="none" stroke="#737373" stroke-width="2"/><circle cx="12" cy="10" r="3" fill="none" stroke="#737373" stroke-width="2"/><path d="M6 20c1-3 3.5-5 6-5s5 2 6 5" fill="none" stroke="#737373" stroke-width="2"/></svg></div></div>
+  <div class="grid" id="grid"></div>
+  <div class="tabbar">
+   <svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z" fill="#000"/></svg>
+   <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="#000" stroke-width="2"/><path d="M16 16l5 5" stroke="#000" stroke-width="2" stroke-linecap="round"/></svg>
+   <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="#000" stroke-width="2"/><path d="M12 8v8M8 12h8" stroke="#000" stroke-width="2" stroke-linecap="round"/></svg>
+   <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="#000" stroke-width="2"/><path d="M10 9v6l5-3z" fill="#000"/></svg>
+   <div class="me"><img src="../logo.png"></div></div>
+ </div></div>
+
+ <div class="side">
+  <div class="k">INSTAGRAM LAUNCH</div>
+  <h1>Your first<br>9 posts</h1>
+  <div id="plan"></div>
+  <div class="note">Then 3–4 posts a week: product announcements, painter tips, shop reels and customer work, plus daily stories.</div>
+ </div>
+</div>
+<script>
+const HL=[['Brands','#C8282E','<path d="M4 7h16v12H4zM8 7V5h8v2" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>'],
+ ['Products','#2E9E48','<path d="M7 4h10v4l2 3v9H5v-9l2-3z" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>'],
+ ['Location','#2C6CB5','<path d="M12 21s-7-6.5-7-12a7 7 0 0114 0c0 5.5-7 12-7 12z" fill="none" stroke="#fff" stroke-width="2"/><circle cx="12" cy="9" r="2.5" fill="#fff"/>'],
+ ['Contact','#1E130C','<path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a1 1 0 01-1 1C11 20 4 13 4 5a1 1 0 011-1z" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>'],
+ ['Offers','#E8813A','<path d="M4 12V4h8l8 8-8 8z" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><circle cx="8.5" cy="8.5" r="1.5" fill="#fff"/>']];
+document.getElementById('hl').innerHTML=HL.map(([n,c,p])=>`<div class="h"><div class="hc" style="background:${c}"><svg viewBox="0 0 24 24">${p}</svg></div>${n}</div>`).join('');
+const reel='<svg class="badge" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="#fff" stroke-width="2.2"/><path d="M10 9v6l5-3z" fill="#fff"/></svg>';
+const multi='<svg class="badge" viewBox="0 0 24 24"><rect x="7" y="3" width="14" height="14" rx="2.5" fill="#fff"/><path d="M4 7v11a3 3 0 003 3h11" fill="none" stroke="#fff" stroke-width="2.2"/></svg>';
+document.getElementById('grid').innerHTML=[1,2,3,4,5,6,7,8,9].map(i=>`<div class="tile"><img src="out/post_${i}.png">${i==1||i==7?reel:''}${i==3?multi:''}</div>`).join('');
+const PLAN=[['3D product reel','The 12 brands turning in 3D'],['Who we are','Logo, name and what you sell'],['Brands we carry','Every brand in one post'],
+ ['Sikkens announcement','One product per brand'],['PPG announcement','Same layout, brand colours'],['Hymax announcement','Code, name, 3 features'],
+ ['Inside the shop','Reel filmed in store'],['Farécla announcement','Polishing range'],['Get in touch','Phones, e-mail, location']];
+document.getElementById('plan').innerHTML=PLAN.map(([b,s],i)=>`<div class="row"><div class="num">${i+1}</div><div><b>${b}</b><span>${s}</span></div></div>`).join('');
+window.ready=document.fonts.ready.then(()=>Promise.all([...document.images].map(i=>i.decode().catch(()=>0))));
+</script>
+</body></html>
