@@ -317,9 +317,13 @@ def garage_sticker(width):
     pad = (width - inner) // 2 + 4
     a = np.zeros((im.height + 2 * pad, im.width + 2 * pad), np.uint8)
     a[pad:pad + im.height, pad:pad + im.width] = np.array(im.getchannel('A'))
-    r = max(3, int(width * 0.022))
+    r = max(4, int(width * 0.04))
+    pad += r  # room for the wider border
+    a = np.pad(a, r)
     cut = cv2.dilate((a > 60).astype(np.uint8) * 255, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)))
-    cut = cv2.morphologyEx(cut, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (4 * r + 1, 4 * r + 1)))
+    cut = cv2.morphologyEx(cut, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (6 * r + 1, 6 * r + 1)))
+    # round off the spikes (flag tips): blur, then cut again at half, so the outline is one smooth curve
+    cut = (cv2.GaussianBlur(cut, (0, 0), r * 0.9) > 140).astype(np.uint8) * 255
     cut = cv2.GaussianBlur(cut, (0, 0), 1.0)
     front = Image.new('RGBA', (a.shape[1], a.shape[0]), (252, 252, 250, 0))
     front.putalpha(Image.fromarray(cut))
@@ -351,6 +355,19 @@ def draw_sticker(img, cx, cy, width, ang_y=0.0, ang_z=0.0, alpha=1.0, blur=0.0, 
     if alpha < 1:
         f[:, :, 3] = (f[:, :, 3] * alpha).astype(np.uint8)
     paste(img, warp_logo(f, rect_quad(cx, cy, w, h, ang_y=ang_y, ang_z=ang_z, persp=0.18), blur=blur))
+
+
+def badge_drop(s):
+    """A badge dropped onto the page, for s in 0..1 of its fall: (y offset, tilt). Falls under gravity,
+    lands, one small bounce, then rests."""
+    if s < 0.45:
+        k = s / 0.45
+        return -150 * (1 - k * k), 0.10 * (1 - k)
+    if s < 0.72:
+        return -22 * math.sin(math.pi * (s - 0.45) / 0.27), -0.03 * math.sin(math.pi * (s - 0.45) / 0.27)
+    if s < 0.88:
+        return -5 * math.sin(math.pi * (s - 0.72) / 0.16), 0.0
+    return 0.0, 0.0
 
 
 def sway(t, amp=0.32, period=3.2):
@@ -500,10 +517,6 @@ def render(a):
         ar_text(d, (1004, 420), 'من الصدام للشاصي', 46, 'Bold', RED, anchor='ra')
         return lay
 
-    def corner_sticker(img, t):
-        """Small 3D garage sticker in the top-left of every footage frame, turning slowly."""
-        draw_sticker(img, 170, 318, 240, ang_y=sway(t))
-
     seg_by_beat = {}
     for i, seg in enumerate(SEGMENTS):
         for b in range(*seg['beats']):
@@ -575,7 +588,7 @@ def render(a):
         s1 = (1 - eo(t / 0.7)) * 2200; s2 = (1 - eo((t - 0.12) / 0.7)) * -2200
         img.alpha_composite(red_band_layer([(band_poly(-90, 230, shift=s1), 1.0), (band_poly(160, 56, shift=s2), 0.9),
                                             (band_poly(250, 12, shift=s2), 0.8)]))
-        d = ImageDraw.Draw(img)
+        tx = Image.new('RGBA', (W, H)); d = ImageDraw.Draw(tx)  # text block, set in the middle of the frame
         a1 = int(255 * eo((t - 0.25) / 0.4))
         latin(d, (1000, 250), 'MOOSA MOHSIN TRD GARAGE', 28, MID + (a1,), anchor='ra', path=MONO)
         a2 = int(255 * eo((t - 0.45) / 0.4)); dy = int(30 * (1 - eo((t - 0.45) / 0.4)))
@@ -583,12 +596,9 @@ def render(a):
         a3 = int(255 * eo((t - 0.7) / 0.4))
         ar_text(d, (1004, 462), 'ورشة وحدة تعرف سيارتك', 50, 'Bold', RED, anchor='ra', alpha=a3)
         d.rectangle((880, 548, 1000, 554), fill=RED + (a3,)); d.rectangle((840, 548, 872, 554), fill=MID + (a3,))
-        if t > 0.45:  # the 3D garage sticker spins in, then keeps turning gently
-            p = eo((t - 0.45) / 1.0)
-            draw_sticker(img, W / 2 + 40, 1060 + 120 * (1 - p), 700 * (0.6 + 0.4 * p),
-                         ang_y=(1 - p) * math.pi * 2 + sway(t), blur=8 * (1 - p), alpha=min(1.0, p * 3))
-        ar_text(d, (W // 2, 1500), 'تصليح · صبغ · ترجيع شواصي', 40, 'Bold', INK, anchor='ma',
-                alpha=int(255 * eo((t - 1.3) / 0.4)))
+        ar_text(d, (1004, 640), 'تصليح · صبغ · ترجيع شواصي', 44, 'Bold', INK, anchor='ra',
+                alpha=int(255 * eo((t - 1.0) / 0.4)))
+        img.alpha_composite(tx, (0, 500))
         return img
 
     def page_base(u, kicker=True):
@@ -615,22 +625,18 @@ def render(a):
         a = int(255 * eo(u / 0.4))
         ar_text(d, (1004, 290), 'نشتغل على', 70, 'Bold', INK, anchor='ra', alpha=a)
         ar_text(d, (1004, 370), 'كل الوكالات', 128, 'Black', INK, anchor='ra', alpha=int(255 * eo((u - 0.15) / 0.4)))
-        cells = [(250, 760), (540, 760), (830, 760), (250, 1000), (540, 1000), (830, 1000), (540, 1240)]
-        for i, k in enumerate(OUTRO_LOGOS):  # one badge every half beat, each spinning in on a white card
-            p = eo((u - 0.35 - i * BEAT / 2) / 0.45)
-            if p <= 0:
+        # right of the red bands, under the right-aligned title
+        cells = [(470, 900), (695, 900), (920, 900), (470, 1170), (695, 1170), (920, 1170), (695, 1440)]
+        for i, k in enumerate(OUTRO_LOGOS):  # one badge every half beat: it falls, lands, bounces once and settles
+            s_ = (u - 0.35 - i * BEAT / 2) / 0.75
+            if s_ <= 0:
                 continue
+            dy, rot = badge_drop(s_)
             cx, cy = cells[i]
-            card = Image.new('RGBA', (W, H))
-            ImageDraw.Draw(card).rounded_rectangle((cx - 128, cy - 108, cx + 128, cy + 108), 22,
-                                                   fill=(255, 255, 255, int(210 * p)))
-            img.alpha_composite(card)
-            lg = logos[k]; sc = 190 / max(lg.shape[:2])
-            spin_in(img, lg, cx, cy, lg.shape[1] * sc, p)
-        p = eo((u - 2.2) / 0.8)
-        if p > 0:
-            draw_sticker(img, W / 2 + 30, 1560 + 60 * (1 - p), 460, ang_y=(1 - p) * math.pi * 2 + sway(t),
-                         blur=6 * (1 - p), alpha=min(1.0, p * 3))
+            lg = logos[k]; sc = 200 / max(lg.shape[:2])
+            q = rect_quad(cx, cy + dy, lg.shape[1] * sc, lg.shape[0] * sc, ang_z=rot)
+            lg_ = lg.copy(); lg_[:, :, 3] = (lg_[:, :, 3] * min(1.0, s_ / 0.3)).astype(np.uint8)  # appears as it falls
+            paste(img, warp_logo(lg_, q, blur=min(3.0, abs(dy) / 50)))
         return img
 
     def page_oils(t, u):
@@ -663,15 +669,17 @@ def render(a):
             spin_in(img, bt, 450, y0 + 190, bw, pb, sway_t=t)
         a4 = int(255 * eo((u - 1.9) / 0.4))
         ar_text(d, (W // 2 + 40, 1540), 'اسأل عن الزيت المناسب لسيارتك', 44, 'Black', INK, anchor='ma', alpha=a4)
-        draw_sticker(img, 170, 318, 240, ang_y=sway(t), alpha=min(1.0, eo(u / 0.5)))
         return img
 
     def page_contact(t, u):
         base = page_base(u, kicker=False)
         img = Image.new('RGBA', (W, H)); d = ImageDraw.Draw(img)  # drawn on a layer, then set 90 px lower
         p0 = eo(u / 0.7)
-        draw_sticker(img, W / 2 + 40, 290, 470 * (0.7 + 0.3 * p0), ang_y=(1 - p0) * math.pi * 2 + sway(t),
-                     blur=6 * (1 - p0), alpha=min(1.0, p0 * 3))
+        k0 = min(1.0, u / 0.45)  # falls onto the page a little large and tilted, presses flat
+        sq = 1 + 0.35 * (1 - eo(k0)) - 0.04 * math.sin(math.pi * min(1.0, max(0.0, (u - 0.45) / 0.18)))
+        gl = 0.5 * math.sin(math.pi * min(1.0, max(0.0, (u - 0.9) / 0.9)))  # one glint, then still
+        draw_sticker(img, W / 2 + 40, 290, 500 * sq, ang_y=gl, ang_z=-0.05 - 0.18 * (1 - eo(k0)),
+                     blur=4 * (1 - eo(k0)), alpha=min(1.0, k0 * 4))
         a = int(255 * eo((u - 0.2) / 0.4))
         ar_text(d, (W // 2 + 40, 440), 'تواصل معنا', 104, 'Black', INK, anchor='ma', alpha=a)
         ar_text(d, (W // 2 + 40, 590), 'اتصال · واتساب', 38, 'Bold', RED, anchor='ma', alpha=a)
@@ -759,7 +767,6 @@ def render(a):
                 img = punch(img, 1.12 + 0.04 * si / max(s.n - 1, 1))
                 img.alpha_composite(side_bands())
                 img.alpha_composite(montage_overlay())
-            corner_sticker(img, t)
             for other in shots.values():  # keep memory low: only the shot on screen stays decoded
                 if other is not s:
                     other.drop()
