@@ -124,7 +124,7 @@ def logo_layer(t, A):
     if st is None: return None
     cy, s = st
     d = D * s; sc = d / LW
-    P = np.array([[sc, 0, CX - d / 2], [0, sc, cy - d / 2 - Y0], [0, 0, 1]])
+    P = np.array([[sc, 0, CX - d / 2], [0, sc, cy - LH * sc / 2 - Y0], [0, 0, 1]])   # D = logo width; centred on (CX, cy)
     T = np.vstack([A, [0, 0, 1]]) @ P
     lg = logo_rgba(t)
     pm = np.dstack([lg[..., :3] * lg[..., 3:] / 255, lg[..., 3]])
