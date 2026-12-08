@@ -1,7 +1,7 @@
 """Mercedes reveal on clip IMG_7002 (plate already covered): the star bursts up from behind the
 car's roof, lands with a shake and a flash, a shine sweeps across it, it holds, then dives back.
 
-python3 render_benz.py <covered_7002.mp4> <benz_logo.png> <masks_dir> <out.mp4> [--still N ...]
+python3 render_benz.py <covered.mp4> <benz_logo.png> <masks_dir> <out.mp4> [--set NAME=value ...] [--still N ...]
 masks_dir holds m_###.png: car cut-out for rows 500..2300 of every 2160x3840 frame.
 """
 import sys, os, math, subprocess
@@ -10,6 +10,8 @@ from scipy.ndimage import median_filter, gaussian_filter1d
 
 clip, logo_p, mdir, out = sys.argv[1:5]
 stills = [int(x) for x in sys.argv[sys.argv.index("--still") + 1:]] if "--still" in sys.argv else []
+# --set NAME=value (repeatable, before --still) overrides the timing/placement constants below
+SETS = dict(a.split("=", 1) for a in (sys.argv[i + 1] for i, v in enumerate(sys.argv) if v == "--set"))
 W, H, FPS = 2160, 3840, 30
 Y0, Y1 = 0, 2300                 # rows we touch (wall + roof); the floor below is left as shot
 MY0 = 500                        # first row of the masks
@@ -20,11 +22,13 @@ def ease_io(x): x = clamp(x); return x * x * (3 - 2 * x)
 def ease_out_back(x, k=2.0): x = clamp(x) - 1; return 1 + (k + 1) * x ** 3 + k * x ** 2
 
 T_RISE, RISE = 0.90, 0.32
-T_HIT = T_RISE + RISE * 0.55
 T_SHINE, SHINE = 1.55, 0.70
 T_OUT, OUT = 4.30, 0.32
 D = 800                                   # ring diameter (ref frame px)
 CX, CY_END, CY_START = 1180, 640, 1640    # logo centre in ref-frame coords
+for _k, _v in SETS.items():
+    globals()[_k] = type(globals()[_k])(float(_v))
+T_HIT = T_RISE + RISE * 0.55
 F_LO = int((T_RISE - 0.1) * FPS)
 F_HI = int((T_OUT + OUT + 0.8) * FPS)
 
