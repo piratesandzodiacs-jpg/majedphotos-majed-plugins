@@ -21,7 +21,3 @@ Based on [majed-video](https://github.com/majedphotos/video-ad-editor) v6.8.1 by
 
 ### Install
 Zip the `majed-video/` folder and upload it in claude.ai → Settings → Plugins (replacing the current *majed-video* upload). Or add this repo as a marketplace in Claude Code.
-
-## Installed Claude tools
-
-See [TOOLS-INSTALLED.md](TOOLS-INSTALLED.md) for the ~60 skills, agents, plugins and MCP servers installed in this project and which ones still need an API key.
