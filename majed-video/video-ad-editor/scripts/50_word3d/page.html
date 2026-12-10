@@ -1,0 +1,55 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>html,body{margin:0;background:transparent;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"/motion/vendor/three/build/three.module.js","three/addons/":"/motion/vendor/three/examples/jsm/"}}</script>
+</head><body><script type="module">
+import * as THREE from 'three';
+import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+const W=1080,H=1920;
+const R=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});
+R.setSize(W,H); R.setPixelRatio(1); R.setClearColor(0x000000,0);
+R.toneMapping=THREE.ACESFilmicToneMapping; R.toneMappingExposure=0.95; R.outputColorSpace=THREE.SRGBColorSpace;
+document.body.appendChild(R.domElement);
+const sc=new THREE.Scene(); const pm=new THREE.PMREMGenerator(R);
+sc.environment=pm.fromScene(new RoomEnvironment(),0.04).texture; sc.environmentRotation.set(0.35,2.4,0); sc.environmentIntensity=0.75;
+const cam=new THREE.PerspectiveCamera(34,W/H,0.1,100); cam.position.set(0,0,10); cam.lookAt(0,0,0);
+const key=new THREE.DirectionalLight(0xffe2a8,1.7); key.position.set(3,5,6); sc.add(key);
+const rim=new THREE.DirectionalLight(0xffffff,1.6); rim.position.set(-5,2,-3); sc.add(rim);
+// شريط لمعة: ضوء نقطي يمر على الكلمة
+const glint=new THREE.PointLight(0xffffff,0,6,1.5); sc.add(glint);
+const WORDS=await (await fetch('/proj/words3d.json')).json();
+const P=JSON.parse(new URLSearchParams(location.search).get('p'));
+function make(text,mat){
+  const d=WORDS[text], k=0.62/d.upem;
+  const sp=new SVGLoader().parse(`<svg><path d="${d.d}"/></svg>`).paths[0]; sp.userData.style.fillRule='nonzero';
+  const depth=0.26/k, bev=0.03/k;
+  const geo=new THREE.ExtrudeGeometry(SVGLoader.createShapes(sp),{depth,bevelEnabled:true,bevelThickness:bev,bevelSize:bev*0.75,bevelSegments:5,curveSegments:12});
+  geo.scale(k,k,k); geo.computeBoundingBox();
+  const c=geo.boundingBox.getCenter(new THREE.Vector3()); geo.translate(-c.x,-c.y,-c.z); geo.computeVertexNormals();
+  const face=new THREE.MeshPhysicalMaterial({color:mat.face,metalness:1,roughness:mat.rough,clearcoat:0.6,clearcoatRoughness:0.1,envMapIntensity:mat.env});
+  const side=new THREE.MeshPhysicalMaterial({color:mat.side,metalness:1,roughness:mat.rough+0.06,envMapIntensity:mat.env});
+  const g=new THREE.Group(); g.add(new THREE.Mesh(geo,[face,side])); sc.add(g);
+  g.userData.size=geo.boundingBox.getSize(new THREE.Vector3()); return g;
+}
+const MATS={gold:{face:0xE8AE1E,side:0xB8860B,rough:0.26,env:0.85},silver:{face:0xEDEFF3,side:0x8E9198,rough:0.12,env:1.25}};
+const G=P.words.map(w=>({w,g:make(w.text,MATS[w.mat])}));
+window.INFO=G.map(o=>o.g.userData.size.x);
+function spring(u,f,z){ if(u<=0) return 0; const w=2*Math.PI*f; if(z<1){const wd=w*Math.sqrt(1-z*z); return 1-Math.exp(-z*w*u)*(Math.cos(wd*u)+z*w/wd*Math.sin(wd*u));} return 1-Math.exp(-w*u)*(1+w*u);}
+const pxY=y=>(960-y)/314;
+window.frame=(t)=>{
+  G.forEach(({w,g},i)=>{
+    const u=t-w.t0; g.visible=u>0;
+    const kp=spring(u,0.95,0.78), kr=spring(u,0.75,0.6);
+    const y=P.startY+(w.y-P.startY)*kp;
+    g.position.set(0,pxY(y),-6*(1-kp)+0.06*Math.sin(t*1.3+i*2));
+    g.rotation.set(0.5*(1-kr)+0.05*Math.sin(t*0.9+i), w.dir*2*Math.PI*(1-kr)+0.16*Math.sin(t*0.7+i*1.7), 0.015*Math.sin(t*1.1+i));
+    g.scale.setScalar(w.width/314/g.userData.size.x);
+  });
+  let gi=0,gx=0; for(const [a,dur] of P.glints){const q=(t-a)/dur; if(q>0&&q<1){gi=Math.sin(Math.PI*q); gx=-1.6+3.2*q;}}
+  glint.intensity=gi*7; glint.position.set(gx,pxY(600)+0.15,1.4);
+  key.position.set(3-2.5*Math.min(1,Math.max(0,(t-1.6)/4)),5,6);
+  R.render(sc,cam);
+  return R.domElement.toDataURL('image/png');
+};
+window.READY=true;
+</script></body></html>
