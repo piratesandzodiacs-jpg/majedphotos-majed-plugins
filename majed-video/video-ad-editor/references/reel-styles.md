@@ -124,3 +124,4 @@ bash scripts/06b_master.sh <work> <work>/styled.mp4 <work>/final.mp4
 2. `<work>/words.json` (الأوقات على ضربات الموسيقى) ← `node scripts/50_word3d/run.js . <work> <work>/frames <من> <إلى> 30`
 3. ركّب `frames/fNNNN.png` **قبل** السطور المسطّحة (تعدي من وراها) مع ظل مموّه تحتها (يفصلها عن جدار فاتح)، وبعدها الشعار.
 مثال مقبول: تسليم اللكزس (READY FOR فضي، DELIVERY ذهبي).
+- **فيزياء:** نفس الأداة لو `words.json` فيه `gravity` ← الكلمات تطيح من فوق وتتكوّم على أرض (`floor`، خلها ≈1480 فوق أزرار الريل) بـRapier حتمي، وتكتب `hits.json` للأصوات (impact فوق 1500، hit فوق 800، tick الباقي). مثال: `garage-services-drop` — خدمات اللقطات تطيح على الضربات + ختام الكراج.
