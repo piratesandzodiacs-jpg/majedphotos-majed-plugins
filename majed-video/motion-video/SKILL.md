@@ -17,9 +17,11 @@ description: فيلم موشن قرافيكس ثلاثي الأبعاد بلا �
 3. **الأوامر:** `motion/README.md`، ودليل كاتب المشاهد `motion/ENGINE-API.md`.
 4. **شرح موقع أو تطبيق:** `references/web-app-explainer.md`
 5. **ونشوت (فيديو كله لقطة وحدة، بلا قص):** `references/one-take.md` + المثال الشغّال `motion/examples/one-take/`. لإعلان تطبيق أو أداة، أو خطوات، أو فكرة بمشاهد داخل بعض.
+5ج. **أجهزة حقيقية (آيفون، ماك بوك، آيباد، قلاكسي) — موديل GLB يلف بفيزياء وشاشته لقطة حقيقية:** `references/devices-3d.md` + المثال الشغّال `motion/examples/devices-3d/` (`motion/kit3d.mjs`: رسم بالخطوط، زوم على ميزة بالشاشة مع لمعة، كلمات مجسّمة بخط حقيقي، ووش من سرعة الحركة). الموديلات من Sketchfab برخصة Free Standard بس، وما تنحط بالبلقن.
 5ب. **«اشرح لي شلون يشتغل …» (أي جهاز كآلة ترتسم وتشتغل):** `references/machine-explainer.md` + المثال الشغّال `motion/examples/machine/` (استشوار + مايكرويف). الحقائق من مصدر أول، بعدها الرسم.
 6. **أمثلة من الناس (إلهام، مو نسخ):** `references/examples.md`
 6ب. **إطار ثابت + جدار شرائح 3D — بطلب المستخدم بس** (مو افتراضي): قسم «لقطة وحدة بإطار ثابت» بـ`references/motion-mode.md`، والمثال `motion/examples/stage-wall/`. الموشن بلير (`motionBlur`) ينفع بأي فيلم فيه حركة سريعة.
+6ج. **أدوات 6.11 لأي مشهد:** مبادئ ديزني كتوقيت (`ctx.D.move/squash/lag/arc/stagger`) · عمق الميدان والفوكس يتنقّل (`ctx.FX.depth`) · فيزياء حقيقية حتمية بـRapier، كلمات تطيح وتتكوّم (`await ctx.FX.physics` بـsetup) · ستايل `hairline` (خط شعرة) — كلها بـ`references/moves.md` §3ع.
 7. **بنك الحركات — لوحة لكل فيديو (إلزامي):** `references/moves.md`. قبل أول مشهد: `python3 scripts/35_moves.py plan --title "…"` ← 3 حركات أساسية يدور حولها الفيلم + لهجات للحظات الخاصة، تناديها بـ`ctx.FX.<id>`.
 
 ## ⛔ أسلوبك مع المستخدم
@@ -35,4 +37,6 @@ description: فيلم موشن قرافيكس ثلاثي الأبعاد بلا �
 - الألوان من `theme.json` لا غير.
 - ولا رقم أو اسم على الشاشة من برّا `facts.md` ← `references/motion-rules.md`
 - لا نشر ولا جدولة — التسليم ملف بس.
+- 🖼️ **صورة الشخص بالكفر أو كرت الختام = من بنك صوره المفرغة** لو عنده (`python3 scripts/28_cover.py bank` · `bank pick "الموضوع" --work <work>`)، ولا فريم من فيديوه — 6.12.
+- 🎙️ **بعد كل مسودة:** `python3 scripts/41_review.py voice <المسودة.mp4>` بالخلفية (شاشة مراجعة بالصوت بكروم)، وقبل التعديل `41_review.py notes <المسودة> --frames` — التفاصيل `references/review-page.md` §0.
 - يشتغل على جهازه عبر Claude Code. بالشات: السكربت والخطة والثيم بس.

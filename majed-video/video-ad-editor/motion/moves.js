@@ -2826,5 +2826,340 @@
     if (ctx.cue) { for (let k = 0; k < 5; k++) ctx.cue('tick', T0 + build * k / 5, { id: 'as' + k + '@' + s, g: 0.03 }); if (REV) ctx.cue('air', tr, { id: 'asr@' + s, d: 0.7, g: 0.025 }); }
   };
 
+  /* 109 قطار الموت على كلمة — سكة قطار موت ثلاثية الأبعاد تمشي على حدود كلمة تكتبها (بخطك الحقيقي)، وراكبينها شخصيات صغيرة بعرباتها.
+     الكاميرا درون سباق بلقطة وحدة: تلحق القطار فوق التلة (تصوير بطيء لحظة القمة)، تنزل وياه، تمشي جنب الركاب، وبعدها تصعد حلزوني لين تنكشف السكة كلها من فوق: كلمة.
+     موشن بس (تحتاج ctx.stage3D) — بريل الكلام ما تشتغل. الحركة ترسم الإطار كله (سما وأرض)، فحطها أول شي بالمشهد وارسم كتابتك فوقها.
+     o: {s, word='كلود' (عربي أو إنقليزي، كلمة أو كلمتين), family='display', weight=900,
+         at | key        ← ثانية «القفلة» (الكلمة كاملة ومعدولة من فوق) أو كلمة من كلامه. الطيران يبدأ قبلها بـdur. بلا at ولا key = s + dur
+         dur=10          ← طول الطيران كله بالثواني (أقل شي 6.8). الزيادة تروح لملاحقة القطار، والصعود ثابت 4.4 ث
+         view='fpv' | 'top' (من فوق وبس، بلا طيران — للقطة سريعة أو لتبديل كلمات ورا بعض),
+         riders=50, perTrain=5, rider='bot' | 'claude', color=P.acc (الراكب), cart=P.ink, rail=P.ink,
+         hill=1 (ارتفاع التلال — 0 = سكة مسطحة), slowmo=true (تصوير بطيء عند القمة), roll=0 (لفّات كاملة وقت الصعود، 1 = لفة تقفل على الكلمة),
+         scale=1 (حجم الكلمة بالعالم), shake=1, alpha=1}
+     الوقت كله من t (بلا تراكم). أول نداء يبني السكة (ثانية تقريباً). كل o له مسرحه، فلا تسوي أكثر من 3 أو 4 كلمات بفيلم واحد.
+     بعد القفلة الكاميرا واقفة فوق والقطارات تكمل تمشي — خل المشهد يكمل ثانيتين عشان الكلمة تنقرا. */
+  const wcTrace = (ctx, str, fam, wt) => {
+    const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+    let fs = 480; const m = mk(8, 8).getContext('2d'); m.font = ctx.font(fam, wt, fs); const tw = m.measureText(str).width; if (tw > 5400) fs = Math.floor(fs * 5400 / tw);
+    const W = Math.ceil(tw * fs / 480 + 280), H = Math.ceil(fs * 2.4), c = mk(W, H), x = c.getContext('2d', { willReadFrequently: true });
+    x.font = ctx.font(fam, wt, fs); x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.fillStyle = '#000'; x.fillText(str, W / 2, H * 0.62);
+    const d = x.getImageData(0, 0, W, H).data, on = (i, j) => i >= 0 && j >= 0 && i < W && j < H && d[(j * W + i) * 4 + 3] > 127;
+    const out = new Map(), K = (a, b) => b * (W + 1) + a, add = (a, b, e, f) => { const k = K(a, b); if (!out.has(k)) out.set(k, []); out.get(k).push([e, f]); };
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) if (on(i, j)) {            // حدود كل حرف على شبكة زوايا البكسلات — الحرف دايماً على يمين الماشي
+      if (!on(i, j - 1)) add(i, j, i + 1, j); if (!on(i + 1, j)) add(i + 1, j, i + 1, j + 1); if (!on(i, j + 1)) add(i + 1, j + 1, i, j + 1); if (!on(i - 1, j)) add(i, j + 1, i, j); }
+    const loops = [];
+    for (const [k0, arr] of out) while (arr.length) { const sx = k0 % (W + 1), sy = (k0 - sx) / (W + 1); let p = arr.pop(); const L = [[sx, sy]];
+      while (p && !(p[0] === sx && p[1] === sy)) { L.push(p); const a = out.get(K(p[0], p[1])); p = a && a.pop(); }
+      if (L.length > 60 * fs / 480) loops.push(L); }
+    return { loops: loops.sort((a, b) => b.length - a.length), fs };
+  };
+  const wcBuild = (ctx, o) => {
+    const THREE = ctx.THREE, V3 = THREE.Vector3, P = ctx.P, STEP = 0.25, Yv = new V3(0, 1, 0), dark = lum(P.bg) < 115, sm3 = k => { k = cl(k); return k * k * (3 - 2 * k); };
+    const tr = wcTrace(ctx, String(o.word || 'كلود'), o.family || 'display', o.weight || 900), q = tr.fs / 480, sc = 0.059 / q * (o.scale || 1);
+    if (!tr.loops.length) return { dead: true };
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; tr.loops.forEach(l => l.forEach(p => { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }));
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, RW = (x1 - x0) * sc / 2, RD = (y1 - y0) * sc / 2;
+    const smooth = (pts, r, n) => { let A = pts; const m = A.length; for (let z = 0; z < n; z++) { const B = new Array(m); for (let i = 0; i < m; i++) { let ax = 0, ay = 0; for (let k = -r; k <= r; k++) { const p = A[(i + k + m * 8) % m]; ax += p[0]; ay += p[1]; } B[i] = [ax / (2 * r + 1), ay / (2 * r + 1)]; } A = B; } return A; };
+    const resamp = (pts, step) => { const m = pts.length, cum = [0]; for (let i = 0; i < m; i++) { const a = pts[i], b = pts[(i + 1) % m]; cum.push(cum[i] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
+      const L = cum[m], k = Math.max(8, Math.round(L / step)), R = []; let j = 0; for (let e = 0; e < k; e++) { const d = e * L / k; while (cum[j + 1] < d) j++; const a = pts[j], b = pts[(j + 1) % m], f = (d - cum[j]) / (cum[j + 1] - cum[j] || 1); R.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]); } return R; };
+    const loops = tr.loops.map(l => { const big = l.length > 700 * q, pl = resamp(smooth(l, big ? Math.max(3, Math.round(14 * q)) : Math.max(2, Math.round(5 * q)), 3).map(p => [(p[0] - cx) * sc, (p[1] - cy) * sc]), STEP);
+      let ar = 0; for (let i = 0; i < pl.length; i++) { const a = pl[i], b = pl[(i + 1) % pl.length]; ar += a[0] * b[1] - b[0] * a[1]; }
+      return { pl, n: pl.length, L: pl.length * STEP, outer: ar > 0 }; }).filter(l => l.L > 3);
+    const main = loops.filter(l => l.outer).sort((a, b) => b.L - a.L)[0] || loops[0]; main.main = true;
+    /* نقطة الفراق (الدرون يترك القطار ويصعد): على الحافة الجنوبية والقطار ماشي غرب، شرق الوسط — والتلة الكبيرة قبلها بـ45 وحدة */
+    let iD = 0, best = -1e9; for (let i = 0; i < main.n; i++) { const a = main.pl[(i - 2 + main.n) % main.n], b = main.pl[(i + 2) % main.n], tx = (b[0] - a[0]) / Math.hypot(b[0] - a[0], b[1] - a[1] || 1e-6), p = main.pl[i];
+      const v = (tx < -0.6 ? 0 : -60) + p[1] - 0.5 * Math.abs(p[0] - 0.75 * RW); if (v > best) { best = v; iD = i; } }
+    const iH = ((iD - Math.round(Math.min(45, main.L * 0.4) / STEP)) % main.n + main.n) % main.n, hk = o.hill != null ? +o.hill : 1;
+    const hgt = (lp, i) => { const u = i / lp.n, k1 = Math.max(lp.main ? 1 : 2, Math.round(lp.L / 53)), k2 = Math.max(2 * k1 + 1, Math.round(lp.L / 24)), T = 6.2832;
+      if (lp.main) { let du = Math.abs(i - iH); du = Math.min(du, lp.n - du) * STEP; return 0.5 + hk * (2.9 + 1.9 * Math.sin(T * k1 * u + 0.6) + Math.sin(T * k2 * u + 2.1) + 8.5 * Math.exp(-Math.pow(du / 6.4, 2))); }
+      return lp.L >= 40 ? 0.6 + hk * (2.4 + 1.7 * Math.sin(T * k1 * u + 1) + 0.7 * Math.sin(T * k2 * u)) : 1.3; };
+    const GR = 9, V0 = 5.5;
+    loops.forEach(lp => { const n = lp.n; lp.P = lp.pl.map((p, i) => new V3(p[0], hgt(lp, i), p[1])); lp.T = []; lp.B = []; lp.N = []; let hm = 0;
+      for (let i = 0; i < n; i++) { const t = lp.P[(i + 1) % n].clone().sub(lp.P[(i - 1 + n) % n]).normalize(), b = t.clone().cross(Yv).normalize(); lp.T.push(t); lp.B.push(b); lp.N.push(b.clone().cross(t).normalize()); if (lp.P[i].y > hm) hm = lp.P[i].y; }
+      const cum = new Float64Array(n + 1); for (let i = 0; i < n; i++) cum[i + 1] = cum[i] + STEP / Math.sqrt(V0 * V0 + 2 * GR * (hm - (lp.P[i].y + lp.P[(i + 1) % n].y) / 2)); lp.cum = cum; lp.per = cum[n]; });
+    const at = (lp, d) => { const f = (((d / STEP) % lp.n) + lp.n) % lp.n, i = Math.floor(f), j = (i + 1) % lp.n, k = f - i; return { p: lp.P[i].clone().lerp(lp.P[j], k), t: lp.T[i].clone().lerp(lp.T[j], k).normalize(), b: lp.B[i].clone().lerp(lp.B[j], k).normalize(), n: lp.N[i].clone().lerp(lp.N[j], k).normalize() }; };
+    const sAt = (lp, tm) => { const c = lp.cum; let u = ((tm % lp.per) + lp.per) % lp.per, a = 0, b = lp.n; while (b - a > 1) { const m = (a + b) >> 1; if (c[m] <= u) a = m; else b = m; } return (a + (u - c[a]) / (c[a + 1] - c[a])) * STEP; };
+    const tAt = (lp, d) => { const f = (((d / STEP) % lp.n) + lp.n) % lp.n, i = Math.floor(f); return lp.cum[i] + (f - i) * (lp.cum[i + 1] - lp.cum[i]); };
+    /* التوقيت: ملاحقة A ثانية ثم صعود CL — والتصوير البطيء عند القمة ياكل 2*KW من زمن العالم */
+    const dur = Math.max(6.8, +o.dur || 10), CL = 4.4, KW = 0.168; let slow = o.slowmo !== false && hk > 0.3, A = 0, off = 0, tc = 0;
+    for (let z = 0; z < 2; z++) { A = Math.max(2.2, dur - (slow ? 2 * KW : 0) - CL); off = tAt(main, iD * STEP + 2.4) - A;
+      const dt = (((tAt(main, iD * STEP + 2.4) - tAt(main, iH * STEP + 2.4)) % main.per) + main.per) % main.per; tc = A - dt; if (slow && !(tc > 0.6 && tc < A - 1.4)) slow = false; else break; }
+    const erf = x => { const g = x < 0 ? -1 : 1; x = Math.abs(x); const k = 1 / (1 + 0.3275911 * x); return g * (1 - (((((1.061405429 * k - 1.453152027) * k) + 1.421413741) * k - 0.284496736) * k + 0.254829592) * k * Math.exp(-x * x)); };
+    const lc = tc + KW, warp = slow ? (lt => lt - KW * (erf((lt - lc) / 0.38) + erf(lc / 0.38))) : (lt => lt);
+    /* المسرح */
+    const st = ctx.stage3D({ fov: 96, near: 0.12, far: 9000, camera: [0, 30, 60], background: null, env: 'room', tone: 'neutral' });
+    st.renderer.shadowMap.enabled = true; st.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    const sun = new THREE.DirectionalLight(0xfff4e6, 1.9); sun.position.set(28, 70, 34); sun.castShadow = true;
+    Object.assign(sun.shadow.camera, { left: -RW - 22, right: RW + 22, top: RD + 28, bottom: -RD - 28, near: 1, far: 220 }); sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
+    st.add(sun); st.add(sun.target); st.add(new THREE.AmbientLight(0xffffff, 0.42));
+    const C = c => new THREE.Color(c), rail = o.rail || P.ink, card = P.card || '#FFFFFF';
+    const cGround = dark ? mixc(P.bg, P.ink, 0.04) : mixc(P.bg, P.mut || P.ink, 0.05), cHor = dark ? mixc(P.bg, P.ink, 0.1) : mixc(P.bg, card, 0.35), cZen = dark ? mixc(P.bg, '#000000', 0.4) : mixc(P.bg, card, 0.85);
+    const fog = new THREE.Fog(C(cHor), 55, 190);
+    const mRail = new THREE.MeshStandardMaterial({ color: C(rail), roughness: 0.55, metalness: 0.2, envMapIntensity: 0.4 }), mTie = new THREE.MeshStandardMaterial({ color: C(mixc(rail, P.bg, 0.22)), roughness: 0.9, envMapIntensity: 0.2 }), mPil = new THREE.MeshStandardMaterial({ color: C(mixc(P.bg, P.ink, dark ? 0.4 : 0.25)), roughness: 0.95, envMapIntensity: 0.15 });
+    const tube = (pts, r) => { const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), pts.length, r, 6, true), mRail); m.castShadow = true; st.add(m); };
+    let nTie = 0, nPil = 0; loops.forEach(lp => { nTie += Math.ceil(lp.n / 3); nPil += Math.ceil(lp.n / 14); });
+    const ties = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.07, 0.14), mTie, nTie), pils = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.13, 0.16, 1, 8), mPil, nPil);
+    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S3 = new V3(), v = new V3(); let ti = 0, pi = 0;
+    loops.forEach(lp => { const g = lp.L >= 40 ? 0.8 : 0.5;
+      tube(lp.P.map((p, i) => p.clone().addScaledVector(lp.B[i], g / 2)), 0.075); tube(lp.P.map((p, i) => p.clone().addScaledVector(lp.B[i], -g / 2)), 0.075); tube(lp.P.map((p, i) => p.clone().addScaledVector(lp.N[i], -0.3)), 0.15);
+      for (let i = 0; i < lp.n; i += 3) { M.makeBasis(lp.B[i], lp.N[i], lp.T[i]); M.scale(S3.set(g + 0.25, 1, 1)); M.setPosition(v.copy(lp.P[i]).addScaledVector(lp.N[i], -0.07)); ties.setMatrixAt(ti++, M); }
+      for (let i = 0; i < lp.n; i += 14) { const h = Math.max(0.1, lp.P[i].y - 0.4); M.compose(v.set(lp.P[i].x, h / 2, lp.P[i].z), Q.identity(), S3.set(1, h, 1)); pils.setMatrixAt(pi++, M); } });
+    ties.count = ti; pils.count = pi; [ties, pils].forEach(m => { m.castShadow = true; m.frustumCulled = false; st.add(m); });
+    const base = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), new THREE.MeshBasicMaterial({ color: C(cGround) })); base.rotation.x = -Math.PI / 2; base.position.y = -0.04; st.add(base);
+    const pc = document.createElement('canvas'); pc.width = pc.height = 256; const pg = pc.getContext('2d'); pg.strokeStyle = mixc(P.bg, P.mut || P.ink, dark ? 0.3 : 0.42); pg.lineWidth = 7; pg.strokeRect(0, 0, 256, 256);
+    const ptx = new THREE.CanvasTexture(pc); ptx.wrapS = ptx.wrapT = THREE.RepeatWrapping; ptx.repeat.set(400, 400); ptx.anisotropy = 16; ptx.colorSpace = THREE.SRGBColorSpace;
+    const pave = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), new THREE.MeshBasicMaterial({ map: ptx, transparent: true, depthWrite: false })); pave.rotation.x = -Math.PI / 2; pave.position.y = -0.02; st.add(pave);
+    const sg = new THREE.SphereGeometry(3400, 32, 24), col = [], ps = sg.attributes.position, c0 = C(cHor), c1 = C(cZen), ck = new THREE.Color();
+    for (let i = 0; i < ps.count; i++) { ck.copy(c0).lerp(c1, Math.pow(cl(ps.getY(i) / 3400 / 0.55), 0.7)); col.push(ck.r, ck.g, ck.b); }
+    sg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    const sky = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false })); sky.frustumCulled = false; st.add(sky);
+    const gnd = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200), new THREE.ShadowMaterial({ opacity: 0.22 })); gnd.rotation.x = -Math.PI / 2; gnd.receiveShadow = true; st.add(gnd);
+    /* ساحة بشكل الكلمة: كل حلقة برّانية شكل، وكل فتحة (عين الواو، الميم…) خرم بالشكل اللي يحتويها */
+    const inside = (pl, x, y) => { let c = false; for (let i = 0, j = pl.length - 1; i < pl.length; j = i++) { const a = pl[i], b = pl[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+    const outs = loops.filter(l => l.outer), shp = outs.map(l => new THREE.Shape(l.pl.map(p => new THREE.Vector2(p[0], -p[1]))));
+    loops.filter(l => !l.outer).forEach(h => { const k = outs.findIndex(l => inside(l.pl, h.pl[0][0], h.pl[0][1])); if (k >= 0) shp[k].holes.push(new THREE.Path(h.pl.map(p => new THREE.Vector2(p[0], -p[1])))); });
+    if (shp.length) { const plaza = new THREE.Mesh(new THREE.ShapeGeometry(shp), new THREE.MeshStandardMaterial({ color: C(mixc(P.bg, P.ink, dark ? 0.12 : 0.07)), roughness: 1, envMapIntensity: 0.1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); plaza.rotation.x = -Math.PI / 2; plaza.position.y = 0.03; plaza.receiveShadow = true; st.add(plaza); }
+    /* القطارات: riders راكب بالضبط، موزعين على الحلقات الكبيرة بحسب طولها */
+    const NR = Math.max(1, Math.round(o.riders != null ? +o.riders : 50)), PT = Math.max(1, Math.round(o.perTrain || 5)), nT = Math.ceil(NR / PT);
+    const big = [main].concat(loops.filter(l => l.outer && !l.main && l.L >= 40).sort((a, b) => b.L - a.L)).slice(0, nT), tot = big.reduce((a, l) => a + l.L, 0); let left = nT;
+    for (let i = big.length - 1; i >= 1; i--) { big[i].k = Math.max(1, Math.min(left - i, Math.round(nT * big[i].L / tot))); left -= big[i].k; } main.k = left;
+    const carts = []; big.forEach(l => { for (let a = 0; a < l.k; a++) for (let c = 0; c < PT && carts.length < NR; c++) carts.push({ l, off: (l.main ? off : 0) + a * l.per / l.k, c }); });
+    for (let a = 0; carts.length < NR; a++) carts.push({ l: main, off: off + (a + 0.5) * main.per / Math.max(1, main.k), c: carts.length % PT });
+    const NC = carts.length, rc = o.color || P.acc;
+    const cm = new THREE.InstancedMesh(new ctx.RoundedBoxGeometry(0.98, 0.42, 1.04, 3, 0.09), new THREE.MeshStandardMaterial({ color: C(o.cart || P.ink), roughness: 0.7, envMapIntensity: 0.3 }), NC);
+    const U = 0.9 / 8, parts = [], eyes = [], box = (a, b, r0, r1, dz, zc = 0) => { const g = new THREE.BoxGeometry((b - a + 1) * 0.5 * U, (r1 - r0 + 1) * U, dz); g.translate(((a + b + 1) * 0.25 - 4.5) * U, (5 - (r0 + r1 + 1) / 2) * U, zc); return g; };
+    if (o.rider === 'claude') { parts.push(box(3, 14, 0, 3, 0.5), box(1, 2, 2, 2, 0.24), box(15, 16, 2, 2, 0.24)); [4, 6, 11, 13].forEach(x => parts.push(box(x, x, 4, 4, 0.14, 0.15), box(x, x, 4, 4, 0.14, -0.15))); eyes.push(box(5, 5, 1, 1, 0.02, 0.26), box(12, 12, 1, 1, 0.02, 0.26)); }
+    else { parts.push(box(4, 13, 0, 4, 0.46)); eyes.push(box(6, 7, 1, 2, 0.02, 0.24), box(10, 11, 1, 2, 0.02, 0.24)); }
+    const bm = new THREE.InstancedMesh(ctx.BufferGeometryUtils.mergeGeometries(parts), new THREE.MeshStandardMaterial({ color: C(rc), roughness: 0.85, envMapIntensity: 0.35 }), NC);
+    const rr = rgb(rc), ey = new THREE.InstancedMesh(ctx.BufferGeometryUtils.mergeGeometries(eyes), new THREE.MeshBasicMaterial({ color: C(0.2126 * rr[0] + 0.7152 * rr[1] + 0.0722 * rr[2] > 120 ? '#1B1A17' : '#FFFFFF') }), NC);
+    [cm, bm, ey].forEach(m => { m.frustumCulled = false; m.castShadow = true; st.add(m); }); ey.castShadow = false;
+    /* مسار الدرون: نقاط بزمنها وبينها منحنى ناعم. ملاحقة (نسبة للقطار البطل، دايماً على جهة الحرف من السكة) ثم صعود حلزوني حول الكلمة */
+    const kfv = (x, ks) => { const K2 = []; ks.forEach(k => { if (!K2.length || k[0] > K2[K2.length - 1][0]) K2.push(k); }); if (x <= K2[0][0]) return K2[0][1]; for (let i = 1; i < K2.length; i++) if (x <= K2[i][0]) return lerp(K2[i - 1][1], K2[i][1], sm3((x - K2[i - 1][0]) / (K2[i][0] - K2[i - 1][0]))); return K2[K2.length - 1][1]; };
+    const HT = Math.max(40, RW / 0.2623 * 1.224, RD / 0.4663 * 2.3), hero = tau => sAt(main, tau + off);
+    const rel = tau => { const r = A - tau, back = kfv(r, [[0, 0.4], [0.3, 1.0], [0.7, 2.0], [1.1, 3.4], [1.5, 4.6], [2.2, 5.6], [3.5, 6.2], [A, 7.2], [A + 0.5, 8.2]]), side = kfv(r, [[0, 1.9], [1.5, 1.9], [2.6, 1.0], [3.6, 0.5], [A + 0.5, 0.2]]), up = kfv(r, [[0, 1.5], [1.1, 1.5], [1.5, 1.7], [1.9, 2.2], [3.0, 2.4], [A + 0.5, 2.7]]);
+      const f = at(main, hero(tau) - 2.4 - back); return f.p.addScaledVector(f.b, side).addScaledVector(Yv, up + 0.22 * Math.max(0, f.p.y - 4)); };
+    const WP = [[-0.5, rel(-0.5)]], nA = Math.max(2, Math.round(A / 0.4)); for (let i = 0; i <= nA; i++) WP.push([A * i / nA, rel(A * i / nA)]);
+    const PD = WP[WP.length - 1][1], tD = at(main, hero(A) - 0.8).t.clone().setY(0).normalize(), Qp = PD.clone().addScaledVector(tD, 9.5).setY(PD.y + 5.2);
+    WP.push([A + 0.3, PD.clone().addScaledVector(tD, 4.5).setY(PD.y + 1.6)], [A + 0.6, Qp]);
+    const th1 = Math.atan2(Qp.z, Qp.x), r1 = Math.hypot(Qp.x, Qp.z), dir = (Qp.x * tD.z - Qp.z * tD.x) >= 0 ? 1 : -1, Rout = Math.max(r1, 0.6 * RW + 8);
+    for (let g = 1.0; g < CL - 0.05; g += 0.4) { const k = (g - 0.6) / (CL - 0.6), th = th1 + dir * 0.95 * Math.PI * (1 - Math.pow(1 - k, 1.6)), r = lerp(r1, Rout, sm3(k / 0.3)) * (1 - sm3((k - 0.3) / 0.7)); WP.push([A + g, new V3(r * Math.cos(th), lerp(Qp.y, HT, Math.pow(k, 1.5)), r * Math.sin(th))]); }
+    WP.push([A + CL, new V3(0, HT * 1.007, 0)], [A + CL + 0.6, new V3(0, HT * 0.993, 0)], [A + CL + 1.6, new V3(0, HT, 0)], [A + CL + 4, new V3(0, HT * 0.996, 0)]);
+    const TG = WP.map((w, i) => { if (i === WP.length - 1) return new V3(); const a = WP[Math.max(0, i - 1)], b = WP[Math.min(WP.length - 1, i + 1)]; return b[1].clone().sub(a[1]).multiplyScalar(1 / (b[0] - a[0])); });
+    const pos = (tau, out) => { const n = WP.length; if (tau <= WP[0][0]) return out.copy(WP[0][1]); if (tau >= WP[n - 1][0]) return out.copy(WP[n - 1][1]); let i = 0; while (WP[i + 1][0] < tau) i++;
+      const dt = WP[i + 1][0] - WP[i][0], e = (tau - WP[i][0]) / dt, e2 = e * e, e3 = e2 * e; return out.set(0, 0, 0).addScaledVector(WP[i][1], 2 * e3 - 3 * e2 + 1).addScaledVector(TG[i], (e3 - 2 * e2 + e) * dt).addScaledVector(WP[i + 1][1], -2 * e3 + 3 * e2).addScaledVector(TG[i + 1], (e3 - e2) * dt); };
+    const qTop = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(new V3(0, 1, 0), new V3(0, 0, 0), new V3(0, 0, -1)));
+    return { st, loops, main, carts, cm, bm, ey, at, sAt, hero, pos, warp, qTop, fog, sky, pave, gnd, A, CL, HT, dur, RW, RD, slow, M, v, xa: new V3(), p: new V3(), a: new V3(), b: new V3(), lp: new V3(), up: new V3(), m4: new THREE.Matrix4(), q: new THREE.Quaternion(), qs: new THREE.Quaternion(), e: new THREE.Euler(), z: new V3(0, 0, 1), o3: new V3(0, 0.7, 0) };
+  };
+  FX.wordCoaster = (ctx, t, o) => {
+    const s = +o.s || 0; if (t < s - 0.02 || !ctx.stage3D || !ctx.THREE) return;
+    if (!o._W) o._W = wcBuild(ctx, o); const W = o._W; if (W.dead) return;
+    const X = ctx.X, E = ctx.E, st = W.st, cam = st.camera, M = W.M, v = W.v, sm3 = k => { k = cl(k); return k * k * (3 - 2 * k); };
+    const T = whenOf(ctx, o, s), t0 = (T != null ? T : s + W.dur) - W.dur, top = o.view === 'top', lt = top ? t - s : t - t0, tau = top ? lt : W.warp(lt), A = W.A, sg = tau - A;
+    W.carts.forEach((c, i) => { const f = W.at(c.l, W.sAt(c.l, tau + c.off) - c.c * 1.2);
+      M.makeBasis(W.xa.copy(f.b).negate(), f.n, f.t); M.setPosition(v.copy(f.p).addScaledVector(f.n, 0.3)); W.cm.setMatrixAt(i, M); M.setPosition(v.copy(f.p).addScaledVector(f.n, 0.5)); W.bm.setMatrixAt(i, M); W.ey.setMatrixAt(i, M); });
+    [W.cm, W.bm, W.ey].forEach(m => m.instanceMatrix.needsUpdate = true);
+    const p = W.p, a = W.a, b = W.b, lp = W.lp; let kTop = 1;
+    if (top) { p.set(0, W.HT, 0); W.q.copy(W.qTop); }
+    else {
+      W.pos(tau, p); const h2 = 0.2; W.pos(tau + h2, a).add(W.pos(tau - h2, b)).addScaledVector(p, -2).multiplyScalar(1 / (h2 * h2));                          // التسارع ← ميلان الدرون باللفة
+      const sp = W.pos(tau + 0.05, b).distanceTo(W.pos(tau - 0.05, lp)) / 0.1;
+      W.pos(tau + 0.42, lp); if (lp.distanceTo(p) < 0.5) lp.copy(p).add(b.set(0, -1, -0.01));
+      const kd = sm3(sg / 0.4) * (1 - sm3((sg - 2.0) / 0.6)); if (kd > 0) lp.y = lerp(lp.y, p.y - 0.62 * Math.hypot(lp.x - p.x, lp.z - p.z), kd);
+      const wH = sg <= 0 ? lerp(0.45, 1, sm3((-sg - 1.2) / 0.7)) : 0.45 * (1 - sm3(sg / 0.35)), wC = sm3((sg - 0.4) / 1.1);
+      if (wH > 0) lp.lerp(W.at(W.main, W.hero(tau) - 1.6).p.add(W.o3), wH);
+      a.y = 0; if (a.length() > 30) a.setLength(30); a.multiplyScalar(1 - wC); W.up.set(0, 26, 0).add(a).normalize();
+      W.m4.lookAt(p, lp, W.up); W.q.setFromRotationMatrix(W.m4);
+      if (wC > 0) { W.m4.lookAt(p, b.set(0, 0, 0), W.up); W.q.slerp(W.qs.setFromRotationMatrix(W.m4), wC); }
+      kTop = E.sineInOut(cl((sg - (W.CL - 1.3)) / 1.25)); W.q.slerp(W.qTop, kTop);
+      if (o.roll) { const kr = E.cubicInOut(cl((sg - 1.6) / (W.CL - 1.65))); if (kr > 0 && kr < 1) W.q.multiply(W.qs.setFromAxisAngle(W.z, -6.2832 * o.roll * kr)); }
+      const nz = (f, ph) => Math.sin(tau * f + ph) + 0.6 * Math.sin(tau * f * 1.83 + ph * 2.3) + 0.4 * Math.sin(tau * f * 3.1 + ph * 0.7);
+      const sh = (o.shake != null ? +o.shake : 1) * (0.25 + 0.75 * Math.min(1, sp / 18)) * (1 - 0.6 * kTop) * Math.PI / 180;
+      if (sh > 0) W.q.multiply(W.qs.setFromEuler(W.e.set(0.22 * sh * nz(9.1, 1) + 0.5 * sh * nz(1.3, 4), 0.2 * sh * nz(7.7, 2) + 0.5 * sh * nz(1.1, 5), 0.38 * sh * nz(8.3, 3) + 0.9 * sh * nz(0.9, 6))));
+    }
+    cam.position.copy(p); cam.quaternion.copy(W.q); const alt = p.y;
+    cam.fov = top ? 50 : lerp(96, 50, E.sineInOut(cl((sg - 2.0) / (W.CL - 2.15)))); cam.near = Math.max(0.12, Math.min(20, (alt - 12) * 0.15)); cam.far = 9000; cam.updateProjectionMatrix();
+    st.scene.fog = W.fog; W.fog.near = 55 + alt * 3; W.fog.far = 190 + alt * 9; W.sky.position.copy(p);
+    W.pave.material.opacity = cl(1 - (alt - 12) / 45); W.gnd.material.opacity = lerp(0.22, 0.11, cl((alt - 30) / 80));
+    st.draw(X, o.alpha != null ? { alpha: +o.alpha } : {});
+  };
+  /* معلومات للكاتب: كم ثانية بين بداية الطيران والقفلة، ووين تبدأ مرحلة الصعود — تنفع لتوقيت الكتابة والأصوات */
+  FX.wordCoaster.info = (ctx, o) => { if (!o._W) o._W = wcBuild(ctx, o); const W = o._W; return W.dead ? null : { dur: W.dur, chase: W.A + (W.slow ? 0.336 : 0), climb: W.CL, height: W.HT, width: W.RW * 2, riders: W.carts.length, loops: W.loops.length }; };
+
+  /* ══ أدوات 6.11 — مبادئ ديزني · عمق الميدان · فيزياء Rapier (أدوات عامة يناديها أي مشهد، مو حركات مرقّمة) ══ */
+
+  /* ── مبادئ ديزني الـ12 كقواعد توقيت وإيزنق — FX.D (ومحرّك الموشن يعطيها ctx.D، ومنحنياتها بأسماء ctx.at/kf: 'enter' 'exit' 'move' 'settle' …)
+     الأرقام من جداول motion-design-skill (LottieFiles، MIT) محوّلة لدوال حتمية بالزمن — الشرح: references/moves.md §3ع.
+     D.move(t,{at,dur,antic,over,feel}) تمهيد ← حركة ← تجاوز ← رجوع (قيمة 0..1) · D.squash(t,{at,amount}) ضغط ومط بحجم ثابت
+     D.lag(t,i,{lag}) متابعة وتداخل · D.arc(a,b,k,bend) أقواس · D.secondary(t,at,o) حركة ثانوية · D.stagger(i,n,o) تتابع بميزانية
+     D.stage(t,{at,hero}) تقديم البطل · D.dur(kind,{feel,dist,exit}) التوقيت · D.feel(name) الشخصية والمبالغة · D.spring(name) نوابض جاهزة */
+  const bz = (x1, y1, x2, y2) => {   // cubic-bezier حتمي (نيوتن + تنصيف)
+    const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx, cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+    const sx = u => ((ax * u + bx) * u + cx) * u, sy = u => ((ay * u + by) * u + cy) * u, dx = u => (3 * ax * u + 2 * bx) * u + cx;
+    return k => { k = cl(k); if (k === 0 || k === 1) return k; let u = k;
+      for (let i = 0; i < 6; i++) { const e = sx(u) - k, d = dx(u); if (Math.abs(e) < 1e-6) return sy(u); if (Math.abs(d) < 1e-6) break; u -= e / d; }
+      let a = 0, b = 1; u = k; for (let i = 0; i < 30; i++) { const v = sx(u); if (Math.abs(v - k) < 1e-6) break; if (v < k) a = u; else b = u; u = (a + b) / 2; } return sy(u); };
+  };
+  const springOf = (k, c, m = 1) => { const w0 = Math.sqrt(k / m), z = c / (2 * Math.sqrt(k * m));
+    return s => { if (s <= 0) return 0; if (z < 1) { const wd = w0 * Math.sqrt(1 - z * z); return 1 - Math.exp(-z * w0 * s) * (Math.cos(wd * s) + (z * w0 / wd) * Math.sin(wd * s)); } return 1 - Math.exp(-w0 * s) * (1 + w0 * s); }; };
+  const D = FX.D = {};
+  // 6 تسهيل دخول/خروج: الدخول يبطّئ آخره، الخروج يسرع آخره، الحركة بالشاشة الاثنين، والدوران/التقدم بس خطّي
+  D.curves = { enter: bz(0.05, 0.7, 0.1, 1), exit: bz(0.3, 0, 1, 1), move: bz(0.2, 0, 0, 1), settle: bz(0.32, 0.72, 0, 1), ambient: k => -(Math.cos(Math.PI * cl(k)) - 1) / 2,
+    ios: bz(0.25, 0.1, 0.25, 1), bounce: bz(0.175, 0.885, 0.32, 1.275), elastic: bz(0.68, -0.55, 0.265, 1.55) };
+  // 10 المبالغة + 9 التوقيت حسب الشخصية: dur = الأساس (ث) · over = التجاوز · antic = التمهيد · squash · stagger (ث) · exag = مبالغة الدوران والحجم
+  D.FEELS = {
+    playful: { dur: 0.25, over: 0.18, antic: 0.15, squash: 0.2, stagger: 0.05, exag: 0.2 },
+    energetic: { dur: 0.18, over: 0.22, antic: 0.12, squash: 0.25, stagger: 0.035, exag: 0.25 },
+    corporate: { dur: 0.3, over: 0.04, antic: 0.05, squash: 0, stagger: 0.06, exag: 0.03 },
+    premium: { dur: 0.5, over: 0, antic: 0, squash: 0, stagger: 0.08, exag: 0 },
+    calm: { dur: 0.6, over: 0.03, antic: 0.08, squash: 0, stagger: 0.1, exag: 0.03 },
+  };
+  D.feel = (name) => Object.assign({ name: name || 'playful' }, D.FEELS[name] || D.FEELS.playful);
+  // 9 التوقيت: نوع العنصر × مسافته (100 بكسل = ×1، الشاشة كلها ≈ ×1.9) · الخروج 70% من الدخول
+  D.KIND = { micro: 0.1, button: 0.15, icon: 0.2, card: 0.28, modal: 0.35, page: 0.5, reveal: 0.9, heavy: 0.6, light: 0.18, urgent: 0.15, sad: 0.7 };
+  D.dur = (kind = 'card', o = {}) => {
+    const f = o.feel ? D.feel(o.feel) : null, base = D.KIND[kind] != null ? D.KIND[kind] : (+kind || 0.3), d = o.dist;
+    const sc = d == null ? 1 : d <= 50 ? 0.8 : d <= 100 ? lerp(0.8, 1, (d - 50) / 50) : d <= 200 ? lerp(1, 1.3, (d - 100) / 100) : d <= 400 ? lerp(1.3, 1.6, (d - 200) / 200) : Math.min(1.95, lerp(1.6, 1.9, (d - 400) / 800));
+    return base * sc * (f ? f.dur / 0.25 : 1) * (o.exit ? 0.7 : 1);
+  };
+  // 2 تمهيد (رجعة صغيرة عكس الاتجاه 100–200 ملي ث) + 6 دخول ناعم + 10 تجاوز ثم 5 رجوع للهدف. يرجّع رقم: 0 قبل، 1 بعد، وبالطريق ممكن <0 (التمهيد) و>1 (التجاوز)
+  D.move = (t, o = {}) => {
+    const f = D.feel(o.feel), at = o.at || 0, du = o.dur != null ? o.dur : D.dur(o.kind || 'card', { feel: f.name, dist: o.dist });
+    const an = pick(o, 'antic', f.antic), ad = pick(o, 'anticDur', cl(du * 0.45, 0.1, 0.2)), ov = pick(o, 'over', f.over), cv = D.curves[o.ease] || o.ease || D.curves.enter;
+    if (t <= at - ad || (an <= 0 && t <= at)) return 0;
+    if (t < at) return -an * D.curves.ambient(pr(t, at - ad, at));
+    const u = (t - at) / du, peak = ov > 0 ? 0.62 : 1;
+    if (u >= 1) return 1;
+    if (u < peak) return lerp(-an, 1 + ov, cv(u / peak));
+    return lerp(1 + ov, 1, D.curves.ambient((u - peak) / (1 - peak)));
+  };
+  D.lerp = (a, b, t, o) => { const k = D.move(t, o); return Array.isArray(a) ? a.map((v, i) => lerp(v, b[i], k)) : lerp(a, b, k); };
+  // 1 ضغط ومط بحجم ثابت (sx·sy = 1): مط قبل الضربة، ضغط 3 فريمات، ورجوع برجفة خفيفة 4–8 فريمات. o: {at, amount=.2, pre=.12, axis:'y'|'x'}
+  D.squash = (t, o = {}) => {
+    const at = o.at || 0, A = pick(o, 'amount', 0.2), pre = pick(o, 'pre', 0.12); let s = 1;
+    if (t > at - pre && t < at) s = 1 + A * 0.6 * Math.pow(pr(t, at - pre, at), 2);
+    else if (t >= at && t < at + 0.05) s = lerp(1 + A * 0.6, 1 - A, 1 - Math.pow(1 - pr(t, at, at + 0.05), 3));
+    else if (t >= at + 0.05) { const u = t - at - 0.05; s = 1 - A * Math.exp(-u * 16) * Math.cos(u * 34); if (u > 0.6) s = 1; }
+    return o.axis === 'x' ? { sx: s, sy: 1 / s } : { sx: 1 / s, sy: s };
+  };
+  // ضغط ومط من السرعة: كل ما زادت السرعة يتمطّط باتجاهها (max عند vMax بكسل/ث). يرجّع {sx, sy, rot} — ارسم: rotate(rot) ثم scale(sx, sy) ثم rotate(-rot)
+  D.stretch = (vx, vy, o = {}) => { const v = Math.hypot(vx, vy), A = pick(o, 'amount', 0.2) * cl(v / (o.vMax || 2400)), s = 1 + A; return { sx: s, sy: 1 / s, rot: Math.atan2(vy, vx) }; };
+  // 5 متابعة وتداخل: الجزء i يتأخر lag (50–150 ملي ث) ورا اللي قبله — مرّر الوقت الراجع لأي دالة حركة
+  D.lag = (t, i, o = {}) => t - i * pick(o, 'lag', 0.08);
+  // 7 أقواس: نقطة على قوس بين a و b بإزاحة عمودية bend × المسافة (12% افتراضي) بدل الخط المستقيم
+  D.arc = (a, b, k, bend = 0.12) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, h = 4 * k * (1 - k) * bend * L;
+    return [lerp(a[0], b[0], k) - dy / L * h, lerp(a[1], b[1], k) + dx / L * h]; };
+  // 8 حركة ثانوية: 30–50% من قوة الأساسية، تتأخر 50–100 ملي ث، وبمنحنى غير — للظل والتموّج والصدى
+  D.secondary = (t, at, o = {}) => pick(o, 'amp', 0.4) * D.curves[o.ease || 'settle'](pr(t, at + pick(o, 'delay', 0.07), at + pick(o, 'delay', 0.07) + pick(o, 'dur', 0.45)));
+  // تتابع بميزانية: التأخير من بداية/نص/آخر/عنصر معيّن، والمجموع ما يعدّي budget (نص ثانية) مهما كثرت العناصر
+  D.stagger = (i, n, o = {}) => {
+    const from = o.from == null ? 'start' : o.from, c = from === 'center' ? (n - 1) / 2 : from === 'end' ? n - 1 : from === 'start' ? 0 : +from;
+    const far = Math.max(c, n - 1 - c) || 1, step = Math.min(pick(o, 'step', D.feel(o.feel).stagger), pick(o, 'budget', 0.5) / far);
+    return Math.abs(i - c) * step;
+  };
+  // 3 التقديم: اللي مو بطل يخفت لـ50% ويتغبّش 3 بكسل، والبطل يدخل بعدهم بـ150 ملي ث. يرجّع {alpha, blur, delay}
+  D.stage = (t, o = {}) => { const k = D.curves.settle(pr(t, o.at || 0, (o.at || 0) + 0.4)); return o.hero ? { alpha: 1, blur: 0, delay: 0.15 } : { alpha: lerp(1, pick(o, 'dim', 0.5), k), blur: pick(o, 'soft', 3) * k, delay: 0 }; };
+  // نوابض جاهزة (s = ثواني من البداية): stiff · standard · bouncy · wobbly · gentle · ios
+  D.SPRINGS = { stiff: [420, 28], standard: [300, 21], bouncy: [200, 12], wobbly: [150, 7], gentle: [120, 22], ios: [300, 20] };
+  D.spring = (name = 'standard') => { const p = Array.isArray(name) ? name : (D.SPRINGS[name] || D.SPRINGS.standard); return springOf(p[0], p[1], p[2] || 1); };
+  // 4 مباشر ولا وضعيات: الواجهات والكلام وضعيات (keyframes)، والجزيئات والطبيعة مباشر (فيزياء/نويز) · 11 الرسم المتين: الحجم والدوران مع بعض والظل من نفس الضو · 12 الجاذبية: لا وقفة مفاجئة ولا كل شي بنفس التوقيت
+
+  /* ── عمق الميدان: الشي البعيد يتغبّش والقريب حاد، والفوكس يتنقّل بين العناصر ──
+     FX.depth(ctx, t, { layers:[{z, draw:(Y)=>{}, name}], focus, aperture=26, max=40, breathe=.018 })
+       z = البعد عن الكاميرا (أي وحدة — مثلاً 0 قريب و1 بعيد). الطبقات تنرسم من البعيد للقريب.
+       focus = رقم z، أو اسم طبقة، أو مفاتيح [[t,'title'],[t2,'phone','expoInOut']] (أسماء أو أرقام)، أو دالة t=>z
+       aperture = بكسل غباش لكل وحدة بعد عن الفوكس · max = أقصى غباش · breathe = «تنفّس العدسة»: زوم خفيف مع سحب الفوكس
+       الغباش يتحسب بنسخة مصغّرة فما يثقّل الرسم حتى بغباش 40. يرجّع {focus, blurOf(z)} */
+  FX.depth = (ctx, t, o) => {
+    const { X } = ctx, L = o.layers || [], byName = {}; L.forEach(l => { if (l.name) byName[l.name] = l.z; });
+    const zOf = v => (typeof v === 'string' ? (byName[v] != null ? byName[v] : 0) : +v);
+    const fv = o.focus, f = typeof fv === 'function' ? fv(t) : Array.isArray(fv) ? ctx.kf(t, fv.map(k => [k[0], zOf(k[1]), k[2] || 'sineInOut'])) : zOf(fv == null ? 0 : fv);
+    const f0 = Array.isArray(fv) && fv.length ? zOf(fv[0][1]) : f, ap = pick(o, 'aperture', 26), mx = pick(o, 'max', 40), br = pick(o, 'breathe', 0.018);
+    const blurOf = z => Math.min(mx, ap * Math.abs(z - f)), m = Math.abs(X.getTransform().a) || 1;
+    const order = L.map((l, i) => [l, i]).sort((a, b) => b[0].z - a[0].z);
+    order.forEach(([l, i]) => {
+      const b = blurOf(l.z), A = offC(X, 'dof' + i), Y = A.Y; Y.save();
+      if (br) zoomAt(Y, o.center || [540, 960], 1 + br * (f - f0));
+      l.draw(Y); Y.restore();
+      if (b * m < 0.5) return putC(X, A.c, l.alpha);
+      const d = cl(b * m / 4, 1, 8), w = Math.max(1, Math.ceil(A.c.width / d)), h = Math.max(1, Math.ceil(A.c.height / d));
+      const me = FX['_dofS' + i] || (FX['_dofS' + i] = { c: document.createElement('canvas') }), s = me.c; if (s.width !== w || s.height !== h) { s.width = w; s.height = h; }
+      const Z = s.getContext('2d'); Z.setTransform(1, 0, 0, 1, 0, 0); Z.clearRect(0, 0, w, h); Z.filter = `blur(${(b * m / d).toFixed(2)}px)`; Z.imageSmoothingQuality = 'high'; Z.drawImage(A.c, 0, 0, w, h); Z.filter = 'none';
+      X.save(); X.setTransform(1, 0, 0, 1, 0, 0); if (l.alpha != null) X.globalAlpha *= l.alpha; X.imageSmoothingQuality = 'high'; X.drawImage(s, 0, 0, w, h, 0, 0, A.c.width, A.c.height); X.restore();
+    });
+    return { focus: f, blurOf };
+  };
+
+  /* ── فيزياء حقيقية بـRapier (motion/vendor/rapier، Apache-2.0) ──
+     ⛔ حتمية: المحاكاة كلها تنحسب مرة وحدة بـsetup بخطوة ثابتة (1/120 ث) من الصفر، والفريم t يقرا الحالة المحفوظة بس —
+        فنفس الفريم يطلع نفسه بكل رسم، ولو انرسمت الفريمات بأي ترتيب أو بعدة صفحات. لا تستدعي world.step بـdraw أبداً.
+     بـsetup:  this.ph = await ctx.FX.physics(ctx, { dur, gravity:[0,2600], floor:1560, walls:[70,1010], bodies:[…], statics:[…] })
+     body: {type:'box'|'ball'|'word', x, y, w, h | r | text,size,family,weight, angle, vx, vy, spin, at (وقت الدخول بثواني المشهد),
+            restitution=.25, friction=.6, density=1, upright (ما يدور — للكلمة اللي لازم تنقرا), color, fill (كبسولة ورا الكلمة), squash (ضغط ومط ديزني عند كل ضربة، مثلاً .14), draw:(X,b,pose)=>{}}
+     static: {type:'box', x,y,w,h,angle} أو {type:'segment', a:[x,y], b:[x,y]}  (بكسل التصميم، والمركز x,y)
+     بـdraw:   this.ph.draw(X, lt)  · this.ph.pose(i, lt) → {x, y, a, vx, vy, on} · this.ph.hits → [{t, i, x, y, v}] أوقات الضربات (لثواني المشهد)
+               this.ph.sfx({type:'impact' (أو 'lib:drop' مع المكتبة الكبيرة), min:350, gap:.09, max:1}) → عناصر جاهزة لـsfx.json (محرّك الموشن يكتبها renders/physics-sfx.json بالمعاينة) */
+  let RAP = null;
+  FX.physics = async (ctx, o = {}) => {
+    if (!RAP) { const M = await import(FX.physics.url || '/motion/vendor/rapier/rapier2d.mjs'); RAP = M.default || M; await RAP.init(); }
+    const R = RAP, PPM = 100, dt = o.step || 1 / 120, dur = o.dur != null ? o.dur : (ctx.scene ? ctx.scene.dur + 0.5 : 6), N = Math.ceil(dur / dt) + 1;
+    const g = o.gravity || [0, 2600], world = new R.World({ x: g[0] / PPM, y: g[1] / PPM }); world.timestep = dt;
+    if (o.iterations) world.integrationParameters.numSolverIterations = o.iterations;
+    const stat = (s) => { const b = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation((s.x || 0) / PPM, (s.y || 0) / PPM).setRotation(s.angle || 0)); let cd;
+      if (s.type === 'segment') cd = R.ColliderDesc.segment({ x: s.a[0] / PPM, y: s.a[1] / PPM }, { x: s.b[0] / PPM, y: s.b[1] / PPM });
+      else if (s.type === 'ball') cd = R.ColliderDesc.ball(s.r / PPM); else cd = R.ColliderDesc.cuboid(s.w / 2 / PPM, s.h / 2 / PPM);
+      world.createCollider(cd.setFriction(pick(s, 'friction', 0.7)).setRestitution(pick(s, 'restitution', 0.2)), b); };
+    if (o.floor != null) stat({ type: 'box', x: 540, y: o.floor + 200, w: 4000, h: 400 });
+    if (o.walls) { stat({ type: 'box', x: o.walls[0] - 200, y: 0, w: 400, h: 8000 }); stat({ type: 'box', x: o.walls[1] + 200, y: 0, w: 400, h: 8000 }); }
+    (o.statics || []).forEach(stat);
+    const B = (o.bodies || []).map((b, i) => {
+      const q = Object.assign({ i, type: 'box', restitution: 0.25, friction: 0.6, density: 1, at: 0 }, b);
+      if (q.type === 'word') { const MX = ctx.X || FX._phm || (FX._phm = document.createElement('canvas').getContext('2d')), fam = q.family || 'display', size = q.size || 120, L = ctx.text.layout(MX, q.text, { family: fam, weight: q.weight || 400, size, maxWidth: 4000 });
+        const bx = ctx.text.drawLayout(MX, L, 0, 0, { perWord: () => ({ skip: true }) }); let x0 = 1e9, x1 = -1e9; bx.forEach(w => { x0 = Math.min(x0, w.x); x1 = Math.max(x1, w.x + w.w); });
+        const pad = q.fill ? size * 0.2 : size * 0.05; q.w = q.w || (x1 - x0) + pad * 2; q.h = q.h || size * (q.fill ? 1.1 : 0.92); q.family = fam; q.size = size; }
+      return q;
+    });
+    const rec = new Float32Array(N * B.length * 5), live = new Array(B.length).fill(null), on0 = new Int32Array(B.length).fill(-1);
+    const add = (q) => { const d = R.RigidBodyDesc.dynamic().setTranslation(q.x / PPM, q.y / PPM).setRotation(q.angle || 0).setLinvel((q.vx || 0) / PPM, (q.vy || 0) / PPM).setAngvel(q.spin || 0).setCcdEnabled(true);
+      if (q.upright) d.lockRotations(); if (q.damping) d.setLinearDamping(q.damping); if (q.angDamping) d.setAngularDamping(q.angDamping);
+      const rb = world.createRigidBody(d), cd = q.type === 'ball' ? R.ColliderDesc.ball((q.r || 40) / PPM) : R.ColliderDesc.roundCuboid(Math.max(0.01, q.w / 2 / PPM - 0.04), Math.max(0.01, q.h / 2 / PPM - 0.04), 0.04);
+      world.createCollider(cd.setDensity(q.density).setFriction(q.friction).setRestitution(q.restitution), rb); return rb; };
+    const prevV = new Float32Array(B.length * 2), last = new Float32Array(B.length).fill(-9), hits = [];
+    for (let s = 0; s < N; s++) {
+      const ts = s * dt;
+      B.forEach((q, i) => { if (!live[i] && ts >= q.at - 1e-9) { live[i] = add(q); on0[i] = s; prevV[i * 2] = q.vx || 0; prevV[i * 2 + 1] = q.vy || 0; } });
+      if (s > 0) world.step();
+      B.forEach((q, i) => { const rb = live[i], k = (s * B.length + i) * 5; if (!rb) return; const p = rb.translation(), v = rb.linvel();
+        rec[k] = p.x * PPM; rec[k + 1] = p.y * PPM; rec[k + 2] = rb.rotation(); rec[k + 3] = v.x * PPM; rec[k + 4] = v.y * PPM;
+        if (s > on0[i]) { const ex = prevV[i * 2] + g[0] * dt, ey = prevV[i * 2 + 1] + g[1] * dt, dv = Math.hypot(rec[k + 3] - ex, rec[k + 4] - ey);
+          if (dv > pick(o, 'hitMin', 220) && ts - last[i] > 0.08) { hits.push({ t: +ts.toFixed(4), i, x: rec[k], y: rec[k + 1], v: Math.round(dv) }); last[i] = ts; } }
+        prevV[i * 2] = rec[k + 3]; prevV[i * 2 + 1] = rec[k + 4]; });
+    }
+    world.free();
+    const byBody = B.map((_, i) => hits.filter(h => h.i === i));
+    const W = { bodies: B, hits, dt, dur, N,
+      pose(i, lt) { const u = cl(lt / dt, 0, N - 1), s0 = Math.floor(u), s1 = Math.min(N - 1, s0 + 1), f = u - s0;
+        if (on0[i] < 0 || s1 < on0[i] || lt < B[i].at) return { on: false, x: B[i].x, y: B[i].y, a: B[i].angle || 0, vx: 0, vy: 0 };
+        const a = (Math.max(s0, on0[i]) * B.length + i) * 5, b = (s1 * B.length + i) * 5; let da = rec[b + 2] - rec[a + 2]; da -= Math.round(da / (2 * Math.PI)) * 2 * Math.PI;
+        return { on: true, x: lerp(rec[a], rec[b], f), y: lerp(rec[a + 1], rec[b + 1], f), a: rec[a + 2] + da * f, vx: lerp(rec[a + 3], rec[b + 3], f), vy: lerp(rec[a + 4], rec[b + 4], f) }; },
+      // ضغط ومط ديزني من أقرب ضربة قبل lt (قوة الضربة تحدد الكمية)
+      squashOf(i, lt) { const q = B[i], A = q.squash || 0; if (!A) return { sx: 1, sy: 1 }; let h = null; for (const e of byBody[i]) { if (e.t <= lt + 0.001) h = e; else break; }
+        return h ? D.squash(lt, { at: h.t, amount: A * cl(h.v / 1400, 0.25, 1), pre: 0 }) : { sx: 1, sy: 1 }; },
+      draw(X, lt, opt = {}) { const P = ctx.P; B.forEach((q, i) => { const p = W.pose(i, lt); if (!p.on) return; const sq = W.squashOf(i, lt);
+        X.save(); X.translate(p.x, p.y); X.scale(sq.sx, sq.sy); X.rotate(p.a);
+        if (q.draw) q.draw(X, q, p, lt);
+        else if (q.type === 'word') { if (q.fill) { X.fillStyle = q.fill; X.beginPath(); X.roundRect(-q.w / 2, -q.h / 2, q.w, q.h, q.h * 0.26); X.fill(); }
+          ctx.text(X, q.text, 0, q.size * 0.33, { family: q.family, weight: q.weight || 400, size: q.size, color: q.color || P.ink, align: 'center' }); }
+        else if (q.type === 'ball') { X.fillStyle = q.color || P.acc; X.beginPath(); X.arc(0, 0, q.r || 40, 0, Math.PI * 2); X.fill(); }
+        else { X.fillStyle = q.color || P.acc; X.beginPath(); X.roundRect(-q.w / 2, -q.h / 2, q.w, q.h, q.radius != null ? q.radius : Math.min(q.w, q.h) * 0.16); X.fill(); }
+        X.restore(); }); },
+      sfx(op = {}) { const t0 = ctx.scene ? ctx.scene.start : 0, out = []; let lastT = -9;
+        hits.filter(h => h.v >= pick(op, 'min', 350)).forEach(h => { if (h.t - lastT < pick(op, 'gap', 0.09)) return; lastT = h.t;
+          out.push({ type: op.type || 'impact', at: +(t0 + h.t).toFixed(3), gain: +(pick(op, 'max', 1) * cl(h.v / 1600, 0.35, 1)).toFixed(2), pan: +cl((h.x - 540) / 540 * 0.6, -0.6, 0.6).toFixed(2) }); });
+        return out; },
+    };
+    if (G.MOTION && Array.isArray(G.MOTION.cues) && o.sfx !== false) G.MOTION.cues.push(...W.sfx(o.sfx || {}));
+    return W;
+  };
+
   G.FX = FX;
 })();
