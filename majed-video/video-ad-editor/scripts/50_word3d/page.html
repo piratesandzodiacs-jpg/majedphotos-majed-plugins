@@ -31,7 +31,7 @@ function make(text,mat){
   const g=new THREE.Group(); g.add(new THREE.Mesh(geo,[face,side])); sc.add(g);
   g.userData.size=geo.boundingBox.getSize(new THREE.Vector3()); return g;
 }
-const MATS={gold:{face:0xE8AE1E,side:0xB8860B,rough:0.26,env:0.85},silver:{face:0xEDEFF3,side:0x8E9198,rough:0.12,env:1.25}};
+const MATS={gold:{face:0xE8AE1E,side:0xB8860B,rough:0.26,env:0.85},silver:{face:0xEDEFF3,side:0x8E9198,rough:0.12,env:1.25},red:{face:0xD8141C,side:0x7E0A0F,rough:0.2,env:0.95}};
 const G=P.words.map(w=>({w,g:make(w.text,MATS[w.mat])}));
 window.INFO=G.map(o=>o.g.userData.size.x);
 function spring(u,f,z){ if(u<=0) return 0; const w=2*Math.PI*f; if(z<1){const wd=w*Math.sqrt(1-z*z); return 1-Math.exp(-z*w*u)*(Math.cos(wd*u)+z*w/wd*Math.sin(wd*u));} return 1-Math.exp(-w*u)*(1+w*u);}

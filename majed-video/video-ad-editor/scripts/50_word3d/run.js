@@ -1,5 +1,5 @@
 const http=require('http'),fs=require('fs'),path=require('path');const {chromium}=require('playwright');
-/* كلمات مجسّمة ثري دي بخلفية شفافة (PNG لكل فريم) تتركب فوق الفيديو — ذهبي gold أو فضي كروم silver.
+/* كلمات مجسّمة ثري دي بخلفية شفافة (PNG لكل فريم) تتركب فوق الفيديو — ذهبي gold أو فضي كروم silver أو أحمر red.
    node scripts/50_word3d/run.js <video-ad-editor> <مجلد فيه words3d.json + words.json> <مجلد الفريمات> <من> <إلى> <fps> [أوقات,للمعاينة]
    words3d.json من scripts/45_text3d.py (بخط Anton مثلاً) · words.json:
    {"startY":176,"glints":[[3.82,0.75]],"words":[{"text":"DELIVERY","mat":"gold","t0":2.157,"y":690,"width":760,"dir":-1}]}
