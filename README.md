@@ -21,3 +21,21 @@ Based on [majed-video](https://github.com/majedphotos/video-ad-editor) v6.8.1 by
 
 ### Install
 Zip the `majed-video/` folder and upload it in claude.ai → Settings → Plugins (replacing the current *majed-video* upload). Or add this repo as a marketplace in Claude Code.
+
+## `site-security/` — website security audit and hardening
+
+One skill, 27 checks, with an Arabic report ranked by severity. Say "افحص أمان موقعي", "مراجعة أمنية كاملة", or a check number ("سوّ الفحص 12").
+
+| | |
+|---|---|
+| **Code** | Login & sessions & 2FA, secrets in code, database access rules (RLS), password hashing, server-side form validation, XSS, admin authorization, security event log & alerts, SQL injection, public vs secret env vars, rate limiting, CSRF, password reset, file uploads, server-side prices & payment webhooks, debug mode, vulnerable and unused dependencies |
+| **Live site** | HTTPS redirect & HSTS, security headers, cookie flags, CORS, exposed files (`.env`, `.git`, backups), admin pages without login, error-page leaks, login rate limit |
+| **Git history** | Every secret ever committed on every branch, even if deleted later, and how to rotate each one |
+| **Safe pen-test** | Owner's site only, test accounts only, no deletes, no real payments, at most 10 requests per endpoint |
+
+Scripts (Python 3, standard library only, read-only):
+- `skills/site-security/scripts/scan-secrets.py <dir> [--history] [--json]`: prints only the first 4 characters of any secret.
+- `skills/site-security/scripts/probe-site.py https://your-domain [--admin-paths "..."] [--rate <login-url> --email <test-account>]`
+
+### Install
+In Claude Code: `/plugin marketplace add piratesandzodiacs-jpg/majedphotos-majed-plugins`, then `/plugin install site-security@trd-garage-plugins`. On claude.ai: zip the `site-security/` folder and upload it in Settings → Plugins.
