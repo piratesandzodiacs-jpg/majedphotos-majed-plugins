@@ -5,6 +5,7 @@ const http=require('http'),fs=require('fs'),path=require('path');const {chromium
    {"startY":176,"glints":[[3.82,0.75]],"words":[{"text":"DELIVERY","mat":"gold","t0":2.157,"y":690,"width":760,"dir":-1}]}
    فيزياء (كلمات تطيح وتتكوّم بـRapier): {"dur":8.1,"gravity":2600,"floor":1480,"walls":[60,1020],"words":[{"text":"PAINT","mat":"gold","h":190,"at":6.45,"x":540,"y0":-200,"vy":1900,"angle":-0.35,"spin":2.2}]}
    ← يكتب hits.json (وقت وقوة كل ضربة) للأصوات. الكلمة تنزل ~0.6 ث: at = الضربة − 0.6 وبعدين صحّح من hits.json.
+   اختياري لكل كلمة: x مركزها الأفقي (افتراضي 540)، sy مكان تطلع منه بدل startY، t1 وقت تختفي فيه (ترجع للعمق 0.15 ث).
    y بكسل مركز الكلمة النهائي (1080×1920)، startY مكان تطلع منه (ورا الشعار)، dir اتجاه اللفة، glints لمعة تمر بالوقت. */
 const [ROOT,PROJ,OUT,t0s,t1s,fpsS,only]=process.argv.slice(2);const FPS=+fpsS;
 const T={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.json':'application/json'};
