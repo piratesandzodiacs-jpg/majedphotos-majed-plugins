@@ -74,6 +74,9 @@ for doc in docs:
         # مقبول: ملف/مجلد موجود، أو اسم بلا امتداد لأداة تنبني (scripts/hdr2sdr ← hdr2sdr.swift)
         if target.exists() or any(target.parent.glob(target.name + ".*")):
             continue
+        # سكل عنده references/ خاص فيه (مثل land-to-villa)
+        if (doc.parent / ref).exists():
+            continue
         missing.setdefault(ref, set()).add(rel(doc))
 print(f"• المسارات المذكورة: فحصت {checked}")
 for ref, where in sorted(missing.items()):
