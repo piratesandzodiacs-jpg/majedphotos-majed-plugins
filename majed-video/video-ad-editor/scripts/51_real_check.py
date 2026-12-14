@@ -126,6 +126,8 @@ def check(F, SRC=None, RNG=None):
             if (i - a0) % 3: continue
             m = edited_mask(f, o)
             if not m.any(): continue
+            if m.mean() > 0.35:                      # whole frame differs = zoom/crop/grade, not an addition: compare the pre-zoom file instead
+                geo = locals().get('geo', 0) + 1; continue
             n, lab, st, _ = cv2.connectedComponentsWithStats(m)
             for k in range(1, n):
                 x, y, w, h, A = st[k]
@@ -176,6 +178,8 @@ def check(F, SRC=None, RNG=None):
                     f'توهج حول الإضافات: أقصى {max(r["halo"] for r in regs):.1f} مستوى؛ مبالغ {len(bad_h)}/{len(regs)}' + (' — ' + where(bad_h) if bad_h else '')))
     elif SRC:
         res.append(('ok', 'added', 'ما لقيت مناطق مضافة'))
+    if locals().get('geo', 0) > 3:
+        res.append(('warn', 'geometry', f'{locals()["geo"]} فريم يختلف كله عن الأصل (زوم/قص/تلوين) — فحص الإضافات يصح على النسخة قبل الزوم بنفس مقاس الأصل'))
     audio_check(F, res)
     return res
 
