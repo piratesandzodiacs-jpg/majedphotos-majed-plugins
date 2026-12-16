@@ -114,6 +114,8 @@ def scan_line(line: str, path: str):
         var, value = m.group(1), m.group(2)
         if PLACEHOLDER.search(value) or NOT_SECRET_VAR.search(var) or NOT_SECRET_VALUE.match(value):
             continue
+        if re.match(r"\s*(\+|%|\.format\(|\.join\()", line[m.end():]):
+            continue  # only a prefix of a value built at runtime, e.g. "audit-" + os.urandom(8).hex()
         if not re.search(r"\d", value) and not (re.search(r"[a-z]", value) and re.search(r"[A-Z]", value)):
             continue  # no digit and not mixed case: an identifier like "password_confirmation", not a secret
         yield (f"Possible hard-coded secret ({var})", "high", value)
