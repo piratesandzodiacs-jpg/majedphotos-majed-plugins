@@ -242,7 +242,11 @@ def partials(c, Q, OY, OH, PW, P):
 # ------------------------------------------------------------------ roof edge for the logo
 def roof_track(c, spec, clean, Q):
     k0, pts = spec.split(':'); k0 = int(k0); pts = np.array([[float(v) for v in p.split(',')] for p in pts.split()]); xs = np.arange(int(pts[0, 0]), int(pts[-1, 0]) + 1, 10); g0 = np.interp(xs, pts[:, 0], pts[:, 1]); mv = np.nan_to_num(Q[:, :, 1].mean(1) - Q[k0, :, 1].mean())
-    y0 = max(0, int(g0.min() + min(0, mv.min()) * 1.5 - 260)); y1 = min(c.H, int(g0.max() + max(0, mv.max()) * 1.5 + 260)); h = (y1 - y0) // 2 * 2; G = [g.copy() for _, g in c.read(f'crop={c.W}:{h}:0:{y0},format=gray', c.W, h, 'gray')]; n = len(G)
+    y0 = max(0, int(g0.min() + min(0, mv.min()) * 1.5 - 260)); y1 = min(c.H, int(g0.max() + max(0, mv.max()) * 1.5 + 260)); h = (y1 - y0) // 2 * 2; crop = f'crop={c.W}:{h}:0:{y0}'; vfs = [crop + ',format=gray', crop + ',format=gbrp,colorchannelmixer=rr=2:rb=-2,extractplanes=r']       # brightness, or colour (warm wall against a grey/blue roof)
+    def clear(vf):
+        g = cv2.GaussianBlur(next(g for _, g in c.read(vf, c.W, h, 'gray', k0, 1)), (0, 0), 2).astype(np.float32); return np.median([np.abs(g[int(v - y0) - 12:int(v - y0), x - 2:x + 3].mean() - g[int(v - y0) + 6:int(v - y0) + 18, x - 2:x + 3].mean()) for x, v in zip(xs, g0)])
+    st = [clear(v) for v in vfs]; use_c = int(st[1] > 1.6 * st[0]); print('roof read by', 'colour' if use_c else 'brightness', [round(float(v)) for v in st])
+    G = [g.copy() for _, g in c.read(vfs[use_c], c.W, h, 'gray')]; n = len(G)
     bl = lambda k: cv2.GaussianBlur(G[k], (0, 0), 2).astype(np.float32); g = bl(k0); e = np.full(len(xs), np.nan); sg = 0; D = g[:-6] - g[6:]
     cols = [D[max(0, int(v - y0) - 32):int(v - y0) + 26, x - 2:x + 3].mean(1) for x, v in zip(xs, g0)]; sg = 1 if np.median([s.max() for s in cols]) >= np.median([-s.min() for s in cols]) else -1
     for i, (s, v) in enumerate(zip(cols, g0)):
@@ -276,6 +280,23 @@ def roof_track(c, spec, clean, Q):
     if ac.max() > 9: bad(f'roof line jumps ({ac.max():.0f} px); fix --roof / --roof-clean')
     if weak > n * .1: bad(f'roof edge weak on {weak} frames; give --roof-clean a range with a plain background')
     x2 = np.r_[xs[0] - 300, xs, xs[-1] + 300]; sl = lambda i, j: (V[:, i] - V[:, j]) / (xs[i] - xs[j]); V = np.c_[V[:, 0] - 300 * sl(0, 8), V, V[:, -1] + 300 * sl(-1, -9)]; return x2, V + y0
+
+def car_track(c, spec):
+    """no plate in the shot: follow the car itself (features under the roof line) so the logo has something to hold on to. Returns a small quad per frame."""
+    k0, pts = spec.split(':'); k0 = int(k0); pts = np.array([[float(v) for v in p.split(',')] for p in pts.split()]) / 2; x0, y0 = pts.min(0); x1, y1 = pts.max(0); w = x1 - x0
+    G = [g.copy() for _, g in c.read(f'scale={c.W // 2}:{c.H // 2}:flags=area,format=gray', c.W // 2, c.H // 2, 'gray')]; n = len(G); m = np.zeros_like(G[0]); m[int(y0):int(min(y1 + w * .75, c.H / 2)), int(x0):int(x1)] = 255
+    P0 = cv2.goodFeaturesToTrack(G[k0], 700, .008, 9, mask=m); M = [None] * n; M[k0] = np.eye(3); low = 9999; prm = dict(winSize=(31, 31), maxLevel=4)
+    for rng in (range(k0 + 1, n), range(k0 - 1, -1, -1)):
+        A = np.eye(3)
+        for k in rng:
+            g = cv2.transform(P0, A[:2]).astype(np.float32); p, st, _ = cv2.calcOpticalFlowPyrLK(G[k0], G[k], P0, g.copy(), flags=cv2.OPTFLOW_USE_INITIAL_FLOW, **prm); b, sb, _ = cv2.calcOpticalFlowPyrLK(G[k], G[k0], p, P0.copy(), flags=cv2.OPTFLOW_USE_INITIAL_FLOW, **prm)
+            ok = (st[:, 0] > 0) & (sb[:, 0] > 0) & (np.linalg.norm(b - P0, axis=2)[:, 0] < 1.); T, inl = cv2.estimateAffinePartial2D(P0[ok], p[ok], ransacReprojThreshold=1.5) if ok.sum() > 12 else (None, None)
+            if T is not None: A = np.vstack([T, [0, 0, 1]]); low = min(low, int(inl.sum()))
+            else: low = 0
+            M[k] = A.copy()
+    q = np.float64([[[x0, y1], [x1, y1], [x1, y1 + w * .2], [x0, y1 + w * .2]]]); Q = np.stack([cv2.transform(q, A[:2])[0] for A in M]) * 2; print(f'no yellow plate, so no cover is drawn (check for a plate of another colour): following the car on {len(P0)} points, fewest in one frame {low}')
+    if low < 25: bad('the car is not followed well enough for the logo')
+    return Q
 
 # ------------------------------------------------------------------ drawing
 rng_ = np.random.RandomState(4); NOISE = cv2.GaussianBlur(rng_.randn(1500, 2600).astype(np.float32), (0, 0), .9); NOISE /= NOISE.std()
@@ -341,17 +362,21 @@ def leftover(f, q):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument('cmd', choices=['find', 'cover']); ap.add_argument('clip'); ap.add_argument('out', nargs='?')
     for a in ('ref', 'corners', 'ratio', 'logo', 'roof', 'roof-clean', 'logo-x', 'times', 'work'): ap.add_argument('--' + a)
-    ap.add_argument('--logo-w', type=float, default=640); ap.add_argument('--preview', action='store_true'); ap.add_argument('--relock', action='store_true'); o = ap.parse_args()
+    ap.add_argument('--logo-w', type=float, default=640); ap.add_argument('--preview', action='store_true'); ap.add_argument('--relock', action='store_true'); ap.add_argument('--no-plate', action='store_true', help='the shot has no plate (a lamp may look like one): logo only'); o = ap.parse_args()
     if o.cmd == 'cover' and not o.out: ap.error('cover needs OUT.mp4')
     if o.logo and not o.roof: ap.error('--logo needs --roof')
     c = Clip(o.clip); work = o.work or os.path.splitext(o.out or o.clip)[0] + '_work' if o.cmd == 'cover' or o.work else '.'; os.makedirs(work, exist_ok=True); lk = os.path.join(work, 'lock.npz')
     if o.cmd == 'find' or o.relock or not os.path.exists(lk):
-        box, sharp, _ = scan(c); n = len(box); ref = int(o.ref) if o.ref else pick_ref(box, sharp); see = np.flatnonzero(~np.isnan(box[:, 0])); other = np.flatnonzero(box[:, 4] == 9)
+        box, sharp, _ = scan(c); n = len(box)
+        if o.no_plate: box[:] = np.nan
+        ref = int(o.ref) if o.ref else pick_ref(box, sharp); see = np.flatnonzero(~np.isnan(box[:, 0])); other = np.flatnonzero(box[:, 4] == 9)
         print(f'{n} frames, {c.fps:g} fps, output {c.W}x{c.H}' + (' (enlarged to 4K)' if c.up else '')); print(f'plate seen in frames {see[0]}-{see[-1]}, whole in {int((box[see, 4] == 0).sum())}, reference frame {ref}' if len(see) else 'no yellow plate found: give --ref and --corners')
         if len(other): bad(f'another plate-like yellow object, frames {other[0]}-{other[-1]}: look at it')
         if o.cmd == 'find':
             S = [cv2.resize(f, (c.W // 5, c.H // 5), interpolation=cv2.INTER_AREA) for k, f in c.read() if k in set(np.linspace(0, n - 1, 6).astype(int)) | {ref}]; p = os.path.join(work, 'find.jpg'); cv2.imwrite(p, np.hstack(S)); print('look for plates of other cars too:', p); return
-        if ref is None: sys.exit(2)
+        if ref is None and o.logo: Q = car_track(c, o.roof); np.savez(lk, Q=Q, PW=0, gain=0., seen=np.zeros(n, bool), ref=0)      # logo only, no plate in the shot
+        if ref is None and not o.logo: sys.exit(2)
+    if not os.path.exists(lk) or o.relock and ref is not None:
         if len(see): y0, y1 = int(np.nanmin(box[:, 1])) - 260, int(np.nanmax(box[:, 1] + box[:, 3])) + 260
         q = np.array([[float(v) for v in p.split(',')] for p in o.corners.split()]) if o.corners else None
         if q is not None and not len(see): y0, y1 = int(q[:, 1].min()) - 600, int(q[:, 1].max()) + 600
@@ -367,7 +392,7 @@ def main():
         np.savez(lk, Q=Q, PW=L.PW, gain=gain, seen=~np.isnan(box[:, 0]), ref=ref); del G, L
     z = np.load(lk); Q, PW, gain, seen, ref = z['Q'], int(z['PW']), float(z['gain']), z['seen'], int(z['ref']); n = len(Q); hole = np.flatnonzero(seen & np.isnan(Q[:, 0, 0]))
     if len(hole): bad(f'plate visible but NOT covered in {len(hole)} frames: {hole[:12].tolist()}')
-    cov = Cover(c, Q, PW, gain); logo = None; dur = n / c.fps
+    cov = Cover(c, Q, PW, gain) if PW else None; logo = None; dur = n / c.fps
     if o.logo:
         t = [float(v) for v in o.times.split(',')] if o.times else [.3, .95, min(3.9, dur - 1.6), min(4.3, dur - 1.2)]; k0 = int(o.roof.split(':')[0]); roof = roof_track(c, o.roof, o.roof_clean, Q); np.savez(os.path.join(work, 'roof.npz'), x=roof[0], y=roof[1]); logo = Logo(c, Q, o.logo, roof, float(o.logo_x) if o.logo_x else None, o.logo_w, t, k0)
     vis = np.flatnonzero(~np.isnan(Q[:, 0, 0]) & (Q[:, :, 0].min(1) < c.W - 3) & (Q[:, :, 0].max(1) > 3)); pk = set(np.linspace(vis[0], vis[-1], 12).astype(int).tolist()) if len(vis) else set(); pk |= {int(v) for v in np.r_[vis[:2], vis[-4:]]}; lkf = {int(x * c.fps) for x in (np.array([.55, .85]) * (t[1] - t[0]) + t[0]).tolist() + [t[1] + .8, (t[1] + t[2]) / 2, t[2] + .6 * (t[3] - t[2]), t[3] + .1]} if logo else set(); SP, SL, Y = [], [], []
@@ -377,10 +402,10 @@ def main():
         if o.preview and k not in pk | lkf: continue
         f = f.copy()
         if logo: logo.draw(f, k)
-        cov.draw(f, k)
-        if not np.isnan(Q[k, 0, 0]): Y.append((k, leftover(f, Q[k])))
+        if cov: cov.draw(f, k)
+        if cov and not np.isnan(Q[k, 0, 0]): Y.append((k, leftover(f, Q[k])))
         if enc: enc.stdin.write(f.tobytes())
-        if k in pk:
+        if cov and k in pk:
             q = Q[k]; cy = int(np.clip(q[:, 1].mean() - 300, 0, c.H - 600)); cx = int(np.clip(q[:, 0].mean() - 600, 0, c.W - 1200)); s = cv2.resize(f[cy:cy + 600, cx:cx + 1200], (600, 300), interpolation=cv2.INTER_AREA); cv2.putText(s, str(k), (8, 26), 0, .8, (0, 255, 0), 2); SP.append(s)
         if k in lkf: s = cv2.resize(f, (c.W * 640 // c.H, 640), interpolation=cv2.INTER_AREA); cv2.putText(s, f'{k / c.fps:.2f}s', (8, 26), 0, .8, (0, 255, 0), 2); SL.append(s)
     if enc: enc.stdin.close(); enc.wait()
@@ -388,7 +413,7 @@ def main():
     y = [a for a in Y if a[1]]; print(f'plate yellow left in {len(Y)} checked frames:', 'none' if not y else y[:8])
     if y: bad(f'plate still showing in {len(y)} frames')
     while len(SP) % 3: SP.append(np.zeros((300, 600, 3), np.uint8))
-    sp = os.path.join(work, 'plate.jpg'); cv2.imwrite(sp, np.vstack([np.hstack(SP[i:i + 3]) for i in range(0, len(SP), 3)])); print('look at:', sp)
+    sp = os.path.join(work, 'plate.jpg'); SP and cv2.imwrite(sp, np.vstack([np.hstack(SP[i:i + 3]) for i in range(0, len(SP), 3)])); SP and print('look at:', sp)
     if SL: sl = os.path.join(work, 'logo.jpg'); cv2.imwrite(sl, np.hstack(SL)); print('look at:', sl)
     print(('preview only' if o.preview else f'wrote {o.out} ({n} frames)') + (' -- CHECK THE !! LINES' if BAD else (' -- sampled frames only' if o.preview else ' -- all checks passed'))); sys.exit(2 if BAD else 0)
 if __name__ == '__main__': main()
