@@ -917,6 +917,14 @@
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github"
     },
+    "craft-anything": {
+      "commit": "139fd7bf293a63d2ee76e3e81a33683e8d7c5267",
+      "computedHash": "226159c6ceb9466bec6252fb22e8da25bf28a7d45ca0513fc3ae0866e3e57f99",
+      "installMode": "copy",
+      "skillPath": "crates/setup/src/skill.md",
+      "source": "storytold/craft-anything",
+      "sourceType": "github"
+    },
     "create-app": {
       "commit": "436074a61568d7805e94607bdedec4a73784a6da",
       "computedHash": "38f92bf3a82b2981ae2fdf7e5d0cb9c90ce4ac6fc3df706bf52a3ee310c49cd5",
@@ -1076,6 +1084,14 @@
       "computedHash": "d1350bc78710770e586631e388e92ddc94aee5286bfa0c938297ef1c4b9f9d5d",
       "skillPath": "drive-motivation/SKILL.md",
       "source": "wondelai/skills",
+      "sourceType": "github"
+    },
+    "effectcraft": {
+      "commit": "29e45a2da3a2ba5cda4b486d418eab115e6fc9a9",
+      "computedHash": "0eb30dcb261be5600337a81ba6800b8dd953d38115e164758680677779410403",
+      "installMode": "copy",
+      "skillPath": ".opencode/skills/effectcraft/SKILL.md",
+      "source": "storytold/effectcraft",
       "sourceType": "github"
     },
     "effort-reduction": {
