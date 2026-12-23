@@ -336,7 +336,8 @@ class Logo:
     def __init__(s, c, Q, name, roof, x, width, times, k0):
         p = name if os.path.exists(name) else f'{ASSETS}/logos/{name.lower()}.png'; t = cv2.imread(p, -1)
         if t is None or t.ndim != 3 or t.shape[2] != 4: sys.exit(f'logo {name}: need a cut-out PNG; saved ones: ' + ' '.join(sorted(f[:-4] for f in os.listdir(f'{ASSETS}/logos'))))
-        t = t.astype(np.float32) / 255; s.W, s.H, s.fps = c.W, c.H, c.fps; k = 900 / t.shape[1]; L3.F = 3800.; s.T = L3.prep(cv2.resize(t, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC).clip(0, 1), side=(.42, .42, .44), bevel=.5); s.asp = t.shape[0] / t.shape[1]; s.RX, s.RY = roof
+        # toyota.png is an open chrome badge: light side walls, else a dark line shows in the holes
+        t = t.astype(np.float32) / 255; s.W, s.H, s.fps = c.W, c.H, c.fps; k = 900 / t.shape[1]; L3.F = 3800.; s.T = L3.prep(cv2.resize(t, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC).clip(0, 1), **(dict(side=(.95, .95, .97), bevel=.2) if 'toyota' in os.path.basename(p).lower() else dict(side=(.42, .42, .44), bevel=.5))); s.asp = t.shape[0] / t.shape[1]; s.RX, s.RY = roof
         cx = Q[:, :, 0].mean(1); x = x or s.RX[1:-1].mean(); s.AX = gaussian_filter1d(np.nan_to_num(x + cx - cx[k0]), 1.); m = np.abs(s.RX - x) < 130; s.AY = gaussian_filter1d(np.nan_to_num(s.RY[:, m].mean(1)), 1.); s.t = times; a, b = int(times[0] * c.fps), int(times[3] * c.fps) + 1
         if np.isnan(s.RY[a:min(b, len(s.RY))]).any(): bad('the plate or roof is not tracked during the whole logo move')
         room = s.AY[a:b].min() - 90 - 60; s.D = min(width, room / s.asp)
