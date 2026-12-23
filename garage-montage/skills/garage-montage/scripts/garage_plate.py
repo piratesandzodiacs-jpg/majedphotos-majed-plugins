@@ -350,7 +350,7 @@ class Logo:
         else: q = (tt - TX) / (TE - TX); e = 1 - q * q; yaw = .16 * np.sin((TX - T1) * 2.1) + 1.4 * q * q
         cy = s.AY[k] + Hh / 2 + 40 - (Hh + 130) * e; cx = s.AX[k]; w, h = int(D * 1.5), int(Hh + 420); x0, y0 = max(0, int(cx) - w // 2), max(0, int(s.AY[k] - Hh - 260)); w, h = min(w, s.W - x0), min(h, s.H - y0); gl = -1.1 + 2.2 * (tt - T1 - .4) / .8 if T1 + .4 <= tt <= T1 + 1.2 else 9.
         img, a = L3.render(s.T, w, h, cx - x0, cy - y0, D, yaw, .06, depth=.045, gloss=gl); occ = np.clip((np.interp(np.arange(x0, x0 + w), s.RX, s.RY[k])[None] - np.arange(y0, y0 + h, dtype=np.float32)[:, None]) / 2.5 + .5, 0, 1)       # hidden below the real roof edge
-        sh = cv2.GaussianBlur(np.roll(a, 22, 0), (0, 0), 20) * .26 * occ; img = cv2.GaussianBlur(img, (0, 0), 1.) + NOISE[:h, 100 + k % 50:100 + k % 50 + w, None] * .8; a = (cv2.GaussianBlur(a, (0, 0), 1.) * occ)[..., None]
+        sh = np.roll(a, 22, 0); sh[:22] = 0; sh = cv2.GaussianBlur(sh, (0, 0), 20) * .26 * occ; img = cv2.GaussianBlur(img, (0, 0), 1.) + NOISE[:h, 100 + k % 50:100 + k % 50 + w, None] * .8; a = (cv2.GaussianBlur(a, (0, 0), 1.) * occ)[..., None]
         R = f[y0:y0 + h, x0:x0 + w].astype(np.float32) * (1 - sh[..., None]); f[y0:y0 + h, x0:x0 + w] = np.clip(R * (1 - a) + img * a + .5, 0, 255).astype(np.uint8)
 
 def leftover(f, q):
