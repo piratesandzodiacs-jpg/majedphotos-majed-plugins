@@ -184,6 +184,8 @@ def save(obj, work):
     old = load_profile() or {}
     if "moves" in old and "moves" not in obj:      # اختيار معرض الحركات (35_moves.py) ما ينمسح لو عاد صفحة التعارف
         obj["moves"] = old["moves"]
+    if "styles" in old and "styles" not in obj:    # 6.12: اختيار بنك الستايلات (الافتراضي و«لا» و«انسخ هالستايل») ما ينمسح
+        obj["styles"] = old["styles"]
     text = json.dumps(obj, ensure_ascii=False, indent=2)
     atomic_write(PROFILE, text)
     paths = [str(PROFILE)]
@@ -253,6 +255,17 @@ class Handler(BaseHTTPRequestHandler):
             if ct and (base == f.parent or base in f.parents) and f.is_file():
                 return self._send(200, f.read_bytes(), ct)
             return self._send(404, {"ok": False})
+        if u.path.startswith("/styles/"):           # 🎨 بنك الستايلات للفرجة (6.12) — قراءة بس، الاختيار من 35_moves.py styles page
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("mv35", str(SKILL / "scripts" / "35_moves.py")); mv = importlib.util.module_from_spec(spec); spec.loader.exec_module(mv)
+            rest = u.path[len("/styles/"):]
+            if rest in ("", "index.html"):
+                return self._send(200, (SKILL / "motion" / "styles" / "index.html").read_bytes(), "text/html; charset=utf-8")
+            r = mv.style_lib(rest)
+            return self._send(200, r[0], r[1]) if r else self._send(404, {"ok": False})
+        if u.path == "/api/styles_state":
+            p = load_profile() or {}
+            return self._send(200, {"colors": ((p.get("identity") or {}).get("colors")) or None, "font": p.get("font"), "styles": p.get("styles") or {"default": "auto", "off": []}, "readOnly": False})
         if u.path == "/api/state":                 # لصفحة بنك الحركات (نفس شكل 35_moves.py)
             p = load_profile() or {}
             return self._send(200, {"moves": p.get("moves") or {"on": [], "off": []}, "colors": ((p.get("identity") or {}).get("colors")) or {}})
@@ -296,6 +309,27 @@ class Handler(BaseHTTPRequestHandler):
                 p = load_profile() or {}
                 p["moves"] = {"on": on, "off": off}
                 atomic_write(PROFILE, json.dumps(p, ensure_ascii=False, indent=2))
+            except Exception as e:
+                return self._send(400, {"ok": False, "error": str(e)})
+            return self._send(200, {"ok": True})
+        if urlparse(self.path).path in ("/api/styles_save", "/api/steal"):   # 6.12: بنك الستايلات من صفحة التعارف — يحفظ وما يسكّر السيرفر
+            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            origin, host = self.headers.get("Origin"), self.headers.get("Host") or ""
+            if ctype != "application/json" or (origin and origin != "http://" + host):
+                return self._send(403, {"ok": False, "error": "forbidden"})
+            try:
+                import importlib.util
+                spec = importlib.util.spec_from_file_location("mv35", str(SKILL / "scripts" / "35_moves.py")); mv = importlib.util.module_from_spec(spec); spec.loader.exec_module(mv)
+                n = int(self.headers.get("Content-Length") or 0)
+                o = json.loads(self.rfile.read(min(n, 65536)).decode("utf-8"))
+                mv.save_styles(o.get("default") or "auto", o.get("off") or [])
+                if urlparse(self.path).path == "/api/steal":       # الرابط ينحفظ وكلود ينسخه بعد ما يخلص التعارف
+                    url = (o.get("url") or "").strip()
+                    if not re.match(r"^https?://\S+$", url):
+                        raise ValueError("رابط مو صحيح")
+                    p = load_profile() or {}; p.setdefault("styles", {})["steal"] = url
+                    atomic_write(PROFILE, json.dumps(p, ensure_ascii=False, indent=2))
+                    log("🕵️ انسخ هالستايل (بعد التعارف): " + url)
             except Exception as e:
                 return self._send(400, {"ok": False, "error": str(e)})
             return self._send(200, {"ok": True})
@@ -347,8 +381,10 @@ def serve(args):
     url = "http://127.0.0.1:%d/" % srv.server_address[1]
     print("URL: " + url, flush=True)
     if do_open:
-        try:
-            webbrowser.open(url)
+        try:   # 6.12: كروم أول (نفس شاشة المراجعة)، وإلا المتصفح الافتراضي
+            chrome = "/Applications/Google Chrome.app"
+            if sys.platform == "darwin" and os.path.exists(chrome): subprocess.Popen(["open", "-a", chrome, url])
+            else: webbrowser.open(url)
         except Exception:
             pass
     timer = threading.Timer(timeout, srv.shutdown)

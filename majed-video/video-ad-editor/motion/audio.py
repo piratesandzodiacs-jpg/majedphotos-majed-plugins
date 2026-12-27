@@ -6,7 +6,7 @@
   python3 audio.py <proj> --no-bed   → renders/final-nobed.mp4  (صوت + مؤثرات بس)
   خيارات: --video <mp4> (افتراضي renders/video.mp4) · --lufs (افتراضي ‎-14، وصوتك الحقيقي ‎-20) · --tp -1.5 · --seed 7 · --audition (يطلع كل مؤثر بملف لحاله)
 
-كل شي مركّب رياضياً (numpy/scipy) — بلا عينات خارجية = بلا حقوق.
+الخلفية والمؤثرات المولّدة مركّبة رياضياً (numpy/scipy) · وأصوات البنك الحقيقية (sfx/bank.npz) برخصة CC0 = بلا حقوق.
 project.json → music: { key:'A', scale:'minor'|'major'|'dorian', progression:[0,5,2,6], level:-10 (dB تحت الصوت),
                          duck:-9 (dB إضافي وقت الكلام), style:'pulse' }
                          top: طبقة الجوال (هاي هات 5–10k + بلك 0.4–3k) — رقم dB للاثنين أو {hat:dB, pluck:dB}؛ بدونها تنطفي
@@ -15,6 +15,11 @@ project.json → music: { key:'A', scale:'minor'|'major'|'dorian', progression:[
                 (break = باد + آرب + ساب + كيك وهاي هات وشيكر بمستوى الدروب تقريباً (بلا كلاب ولا باص الدروب، كيك مفلتر ينفتح) — ما ينكتم أبداً · stop = سكتة حقيقية وترجع بقوة، خلّها ≤ بار وحدة)
 <proj>/sfx.json → [{ type, at, gain, dur, pan, pitch }]
    type: whoosh · reverse-whoosh · riser · impact · boom · sub-drop · glitch · tick · typing · shimmer · pop · swoosh-pass · scratch · slide
+   🆕 أصوات حقيقية من البنك (نفس بنك ريل الكلام، 46 صوت CC0): 'bank:tick' · 'bank:hit' · 'bank:impact' · 'bank:air' · 'bank:swish' · 'bank:paper' · 'bank:pop' · 'bank:ding' · 'bank:clink'
+      كل مرة نسخة مختلفة من النوع وبطبقة ±4٪ (ما يتكرر نفس الصوت ورا بعض) · "n": 2 يثبّت نسخة بعينها · swish و air ذروتهم عند at والباقي يبدأ عنده.
+      ⛔ لا تبني فيلم كامل على المولّد بس — يطلع كل فيلم نفس الصوت. المولّد للهوا والصعود (whoosh/riser/boom)، والبنك لكل شي ينلمس (كلمة، بطاقة، زر، كتابة).
+   🆕 مكتبة خارجية على الجهاز (MV_SFX_LIB=<مجلد فيه index.json>): 'lib:<فئة>' — "n" أو "name" (جزء من اسم الملف) يثبّت الصوت · الذروة عند at دايماً · dur = كم يبقى بعد الذروة.
+      ⛔ shimmer و bank:ding جرس — مرة وحدة بالفيلم بالكثير وبلحظة لها معنى، ولا ينحط افتراضي.
    at:   ثواني | 'scene:s2' | 'line:l2' | 'line-end:l2' | 'word:l2:3' (‎-1 = آخر كلمة) | 'beat:8' | 'bar:2'  (+/-إزاحة: 'scene:s2-0.1')
    المرساة: riser و reverse-whoosh ينتهون عند at · whoosh و swoosh-pass ذروتهم عند at · الباقي يبدأ عند at
    لو sfx.json مو موجود: swoosh-pass تلقائي عند كل انتقال مشهد.
@@ -113,8 +118,70 @@ def reverb(x, rt=1.6, mix=0.25, pre=0.012, bright=6000, seed=3):
 
 
 # ───────────────────────── SFX (each returns stereo, anchor seconds) ─────────────────────────
+_BANK = None
+def sfx_bank():
+    """بنك الأصوات الحقيقية (CC0) اللي يستخدمه ريل الكلام — sfx/bank.npz جنب مجلد motion."""
+    global _BANK
+    if _BANK is None:
+        try:
+            z = np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'sfx', 'bank.npz'))
+            ix = json.loads(bytes(z['_index']).decode('utf-8'))
+            _BANK = {k: [z[x['n']].astype(np.float64) / 32767.0 for x in v] for k, v in ix.items()}
+        except Exception as e:
+            print('⚠️ بنك المؤثرات (sfx/bank.npz) ما انقرى —', e); _BANK = {}
+    return _BANK
+
+
+_LIB = {}
+def sfx_lib(root=None):
+    """مكتبة أصوات خارجية على جهاز المستخدم (مجلد فيه index.json: {فئة: [{file, peak, ...}]} وملفات wav 48k).
+    المسار من متغير البيئة MV_SFX_LIB — المكتبة ما تنحط بالبلقن (رخص بعض الحزم تمنع توزيع الملفات)."""
+    root = root or os.environ.get('MV_SFX_LIB') or ''
+    if root not in _LIB:
+        try: _LIB[root] = (root, json.load(open(os.path.join(root, 'index.json'), encoding='utf-8')))
+        except Exception as e: raise SystemExit(f'❌ مكتبة الأصوات ما انقرت (MV_SFX_LIB={root or "فاضي"}) — {e}')
+    return _LIB[root]
+
+
 class SFX:
-    def __init__(self, seed=7): self.r = np.random.RandomState(seed)
+    def __init__(self, seed=7): self.r = np.random.RandomState(seed); self._last = {}
+
+    def lib(self, kind, n=None, name=None, pitch=1.0, pan=0.0, dur=None, **k):
+        root, ix = sfx_lib(); v = ix.get(kind)
+        if not v: raise SystemExit(f'❌ فئة مو موجودة بالمكتبة: lib:{kind} — الموجود: ' + ' · '.join(sorted(ix)))
+        if name:
+            hit = [i for i, e in enumerate(v) if name in e['file']]
+            if not hit: raise SystemExit(f'❌ ما لقيت «{name}» بفئة lib:{kind}')
+            i = hit[0]; r = 1.0
+        elif n is not None: i = (int(n) - 1) % len(v); r = 1.0
+        else:
+            i = self.r.randint(len(v))
+            if len(v) > 1 and i == self._last.get('lib:' + kind): i = (i + 1) % len(v)
+            r = self.r.uniform(0.97, 1.03)
+        self._last['lib:' + kind] = i; e = v[i]; r *= float(pitch or 1.0)
+        w = wave.open(os.path.join(root, e['file'])); y = np.frombuffer(w.readframes(w.getnframes()), np.int16).reshape(-1, w.getnchannels()).astype(np.float64) / 32768.0
+        if w.getframerate() != SR: r *= w.getframerate() / SR
+        w.close()
+        if y.shape[1] == 1: y = np.repeat(y, 2, 1)
+        q = np.arange(0, len(y) - 1, r); y = np.stack([np.interp(q, np.arange(len(y)), y[:, c]) for c in (0, 1)], 1)
+        anc = float(np.argmax(np.abs(y).max(1))) / SR                                # الذروة عند at دايماً
+        if dur and len(y) > int((anc + dur) * SR):                                    # dur = كم يبقى بعد الذروة، ويطفي بنعومة
+            m = int((anc + dur) * SR); f = min(m, int(0.25 * SR)); y = y[:m].copy(); y[-f:] *= np.linspace(1, 0, f)[:, None]
+        if pan: y = y * np.array([math.cos((pan + 1) * math.pi / 4), math.sin((pan + 1) * math.pi / 4)]) * math.sqrt(2)
+        return norm(y, 0.8), anc
+
+    def bank(self, kind, n=None, pitch=1.0, pan=0.0, **k):
+        v = sfx_bank().get(kind)
+        if not v: raise SystemExit(f'❌ نوع بالبنك مو معروف: bank:{kind} — الموجود: ' + ' · '.join(sorted(sfx_bank())))
+        if n is not None: i = (int(n) - 1) % len(v); r = 1.0
+        else:
+            i = self.r.randint(len(v))
+            if len(v) > 1 and i == self._last.get(kind): i = (i + 1) % len(v)
+            r = self.r.uniform(0.96, 1.04)
+        self._last[kind] = i; x = v[i]; r *= float(pitch or 1.0)
+        x = np.interp(np.arange(0, len(x) - 1, r), np.arange(len(x)), x)
+        anc = float(np.argmax(np.abs(x))) / SR if kind in ('swish', 'air') else 0.0     # السحبة والهوا ذروتهم مع الحركة
+        return norm(st(x, pan or 0.0), 0.8), anc
     def noise(self, n, ch=1): return self.r.randn(n) if ch == 1 else self.r.randn(n, ch)
 
     def whoosh(self, dur=0.55, pitch=1.0, **k):
@@ -241,6 +308,8 @@ class SFX:
         return norm(reverb(y, 0.3, 0.1)[:n], 0.8), 0.0
 
     def make(self, kind, **k):
+        if kind.startswith('bank:'): return self.bank(kind[5:], n=k.get('n'), pitch=k.get('pitch') or 1.0, pan=k.get('pan') or 0.0)
+        if kind.startswith('lib:'): return self.lib(kind[4:], n=k.get('n'), name=k.get('name'), pitch=k.get('pitch') or 1.0, pan=k.get('pan') or 0.0, dur=k.get('dur'))
         fn = getattr(self, kind.replace('-', '_'), None)
         if not fn: raise SystemExit(f'❌ نوع مؤثر مو معروف: {kind}')
         kk = {a: b for a, b in k.items() if a in ('dur', 'pitch', 'pan', 'cps') and b is not None}
@@ -511,6 +580,9 @@ def main():
     if a.audition:
         for k in ('whoosh', 'reverse-whoosh', 'riser', 'impact', 'boom', 'sub-drop', 'glitch', 'tick', 'typing', 'shimmer', 'pop', 'swoosh-pass', 'scratch', 'slide'):
             s, anc = sfxgen.make(k); write_wav(os.path.join(A, f'sfx_{k}.wav'), s * db(-3)); print(f'  🔊 sfx_{k}.wav  {len(s)/SR:.2f}s  anchor {anc:.2f}s')
+        for k, v in sfx_bank().items():
+            for i in range(len(v)):
+                s, anc = sfxgen.make('bank:' + k, n=i + 1); write_wav(os.path.join(A, f'sfx_bank_{k}_{i + 1}.wav'), s * db(-3)); print(f'  🔊 sfx_bank_{k}_{i + 1}.wav  {len(s)/SR:.2f}s  anchor {anc:.2f}s')
         return
     # VO
     vf = os.path.join(P, 'vo', 'vo_full.wav')
@@ -524,7 +596,7 @@ def main():
     cues = json.load(open(sj, encoding='utf-8')) if os.path.exists(sj) else [{'type': 'swoosh-pass', 'at': f'scene:{s["id"]}', 'gain': 0.7} for s in tl['scenes'][1:] if s.get('transition')]
     sfx = np.zeros((N + SR * 3, 2))
     for c in cues:
-        s, anc = sfxgen.make(c['type'], dur=c.get('dur'), pitch=c.get('pitch'), pan=c.get('pan'), cps=c.get('cps'))
+        s, anc = sfxgen.make(c['type'], dur=c.get('dur'), pitch=c.get('pitch'), pan=c.get('pan'), cps=c.get('cps'), n=c.get('n'), name=c.get('name'))
         t = resolve_at(c['at'], tl) - anc; i = int(round(t * SR)); g = float(c.get('gain', 1.0))
         if i < 0: s = s[-i:]; i = 0
         j = min(len(sfx), i + len(s)); sfx[i:j] += s[:j - i] * g * db(vo_ref + 4)   # SFX peak sits ~4 dB above speech RMS at gain 1

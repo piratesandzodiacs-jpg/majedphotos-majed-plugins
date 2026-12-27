@@ -111,6 +111,7 @@ python3 scripts/00_onboard.py --work <work>
 ```
 
 - قل له: «فتحت لك صفحة صغيرة تختار فيها ذوقك — أو اكتب اللي تبيه وتخطّ. أنتظرك.»
+- تنفتح بكروم. ما انفتحت؟ عطه رابط سطر `URL:`.
 - طلعت برمز 0 ← `python3 scripts/00_onboard.py theme <work>`
 - فيها `skip:true` ← اشتغل من `note`.
 

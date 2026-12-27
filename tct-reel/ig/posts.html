@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:Serif;src:url(../fonts/DMSerifDisplay.ttf)}
+@font-face{font-family:Sans;src:url(../fonts/Inter.ttf)}
+body{margin:0;background:#333;font-family:Sans}
+.post{position:relative;width:1080px;height:1350px;overflow:hidden;margin-bottom:20px}
+.cream{background:radial-gradient(120% 80% at 50% 30%,#F8F3EA 0%,#F1EADC 70%,#E9DFCC 100%)}
+.serif{font-family:Serif}
+.c{position:absolute;left:0;right:0;text-align:center}
+.ann .bg{position:absolute;inset:0}
+.ann .streak{position:absolute;inset:0;background:linear-gradient(115deg,transparent 0 46%,rgba(255,255,255,.07) 46% 52%,transparent 52% 60%,rgba(255,255,255,.05) 60% 62%,transparent 62%)}
+.ann .floor{position:absolute;left:0;right:0;bottom:0;height:300px;background:linear-gradient(180deg,rgba(255,255,255,.0),rgba(255,255,255,.10) 40%,rgba(0,0,0,.35));}
+.ann .bar{position:absolute;left:0;top:0;right:0;height:150px;background:#fff}
+.ann .barL{position:absolute;left:0;top:0;height:150px;width:640px;clip-path:polygon(0 0,100% 0,86% 100%,0 100%);display:flex;align-items:center;padding-left:60px;box-sizing:border-box}
+.ann .barL span{font-weight:800;font-size:54px;letter-spacing:5px;color:#fff}
+.ann .barR{position:absolute;right:56px;top:0;height:150px;display:flex;align-items:center;gap:30px}
+.ann .brandchip{font-weight:800;font-size:34px;letter-spacing:2px;padding:12px 22px;border-radius:10px;color:#fff}
+.ann .tct{height:96px}
+.ann .code{position:absolute;left:70px;top:250px;font-weight:800;font-size:150px;line-height:1;color:#fff;letter-spacing:-2px}
+.ann .name{position:absolute;left:72px;top:420px;font-weight:600;font-size:64px;line-height:1.08;letter-spacing:1px;text-transform:uppercase}
+.ann .rule{position:absolute;left:72px;top:660px;width:430px;height:5px}
+.ann .prod{position:absolute;right:40px;bottom:250px;width:560px;height:760px;display:flex;align-items:flex-end;justify-content:center}
+.ann .prod img{width:100%;height:100%;object-fit:contain;object-position:50% 100%;filter:drop-shadow(0 30px 30px rgba(0,0,0,.5))}
+.ann .refl{position:absolute;right:40px;bottom:-510px;width:560px;height:760px;display:flex;align-items:flex-start;justify-content:center;transform:scaleY(-1);opacity:.22;-webkit-mask-image:linear-gradient(to top,#000 0%,transparent 32%);mask-image:linear-gradient(to top,#000 0%,transparent 32%)}
+.ann .refl img{width:100%;height:100%;object-fit:contain;object-position:50% 100%}
+.ann .feats{position:absolute;left:60px;bottom:120px;display:flex;gap:34px}
+.ann .feat{width:150px;text-align:center;color:#fff;font-weight:700;font-size:21px;letter-spacing:1.5px;text-transform:uppercase;line-height:1.25}
+.ann .ic{width:128px;height:128px;border-radius:50%;background:#fff;margin:0 auto 18px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 6px rgba(255,255,255,.18)}
+.ann .ic svg{width:64px;height:64px}
+.ann .foot{position:absolute;left:0;right:0;bottom:0;height:64px;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.85);font-weight:600;font-size:22px;letter-spacing:4px}
+.photo img.full{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.0) 30%,rgba(0,0,0,.85) 85%)}
+.brandgrid{position:absolute;left:90px;right:90px;top:400px;display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+.bt{height:120px;border-radius:22px;background:#fff;display:flex;align-items:center;justify-content:center;gap:14px;font-weight:700;font-size:31px;color:#1E130C;box-shadow:0 10px 24px rgba(60,35,15,.08)}
+.dot{width:16px;height:16px;border-radius:50%}
+</style></head>
+<body>
+<div class="post photo" id="p1"><img class="full" src="reel_prod.jpg" style="object-position:50% 84%"></div>
+
+<div class="post cream" id="p2">
+  <img src="../logo.png" style="position:absolute;left:50%;top:170px;width:330px;transform:translateX(-50%)">
+  <div class="c serif" style="top:560px;font-size:96px;color:#C8282E;line-height:1">Top Colours<br>Trading</div>
+  <div class="c" style="top:790px;font-weight:600;font-size:30px;letter-spacing:7px;color:#7A6A5A">LLC · MUSCAT · OMAN</div>
+  <div class="c serif" style="top:900px;font-size:60px;color:#1E130C;line-height:1.1">Automotive Paint<br>&amp; Refinish Supplies</div>
+  <div class="c" style="top:1150px;display:flex;justify-content:center;gap:16px">
+    <span style="width:60px;height:12px;border-radius:6px;background:#D7262E"></span><span style="width:60px;height:12px;border-radius:6px;background:#2E9E48"></span><span style="width:60px;height:12px;border-radius:6px;background:#2C6CB5"></span>
+  </div>
+</div>
+
+<div class="post cream" id="p3">
+  <div class="c" style="top:150px;font-weight:700;font-size:28px;letter-spacing:8px;color:#7A6A5A">TOP COLOURS TRADING</div>
+  <div class="c serif" style="top:205px;font-size:110px;color:#1E130C;line-height:1">Brands We Carry</div>
+  <div class="brandgrid" id="bg"></div>
+  <div class="c" style="bottom:90px;font-weight:600;font-size:26px;letter-spacing:6px;color:#7A6A5A">AND MORE IN STORE · MABELAH, MUSCAT</div>
+</div>
+
+<div id="anns"></div>
+
+<div class="post photo" id="p7"><img class="full" src="IMG_5141.jpg"><div class="shade"></div>
+  <div class="c" style="bottom:210px;font-weight:700;font-size:30px;letter-spacing:8px;color:#fff">TOP COLOURS TRADING</div>
+  <div class="c serif" style="bottom:90px;font-size:110px;color:#fff;line-height:1">Inside the Shop</div>
+</div>
+
+<div class="post" id="p9" style="background:#2C5FA8">
+  <div style="position:absolute;left:-200px;right:-200px;top:-700px;height:1250px;border-radius:50%;background:#F4EEE2"></div>
+  <img src="../logo.png" style="position:absolute;left:50%;top:150px;width:230px;transform:translateX(-50%)">
+  <div class="c serif" style="top:440px;font-size:84px;color:#C8282E">Get in Touch</div>
+  <div class="c serif" style="top:640px;font-size:70px;color:#FFF8EE;line-height:1.25">+968 2445 8739<br>+968 9517 0730</div>
+  <div class="c" style="top:880px;font-weight:500;font-size:42px;color:#FFF8EE">tqtpaint@gmail.com</div>
+  <div class="c" style="top:1010px;font-weight:600;font-size:28px;letter-spacing:5px;color:rgba(255,248,238,.85);line-height:1.6">MABELAH INDUSTRIAL AREA 6<br>MUSCAT · SULTANATE OF OMAN</div>
+</div>
+
+<script>
+const BR=[['Sikkens','#B9509F'],['PPG','#78BE96'],['Octoral','#F0A43A'],['De Beer','#6A6ED0'],['Hymax','#43A2DE'],['Karocle','#4F68D2'],
+ ['AutoLux','#93C255'],['Farécla','#F4C42C'],['3M','#E4443A'],['Abel Auto','#D2563E'],['Car Shine','#EDBB33'],['Sayaara Shine','#E04B3A'],
+ ['Dynacoat','#2E3F8F'],['Sika','#E3B21C'],['DeVilbiss','#E8813A']];
+document.getElementById('bg').innerHTML=BR.map(([n,c])=>`<div class="bt"><span class="dot" style="background:${c}"></span>${n}</div>`).join('');
+const IC={
+ shield:'<path d="M32 6l22 8v16c0 14-10 24-22 28C20 54 10 44 10 30V14z" fill="none" stroke="C" stroke-width="5" stroke-linejoin="round"/><path d="M22 31l7 7 13-14" fill="none" stroke="C" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>',
+ drop:'<path d="M32 6C24 20 14 30 14 40a18 18 0 0036 0C50 30 40 20 32 6z" fill="none" stroke="C" stroke-width="5" stroke-linejoin="round"/><path d="M24 42a8 8 0 008 8" fill="none" stroke="C" stroke-width="5" stroke-linecap="round"/>',
+ layers:'<path d="M32 8l24 12-24 12L8 20z" fill="none" stroke="C" stroke-width="5" stroke-linejoin="round"/><path d="M8 32l24 12 24-12M8 44l24 12 24-12" fill="none" stroke="C" stroke-width="5" stroke-linejoin="round"/>',
+ spark:'<path d="M32 6l6 18 18 6-18 6-6 18-6-18-18-6 18-6z" fill="none" stroke="C" stroke-width="5" stroke-linejoin="round"/>',
+ globe:'<circle cx="32" cy="32" r="24" fill="none" stroke="C" stroke-width="5"/><path d="M8 32h48M32 8c8 8 8 40 0 48M32 8c-8 8-8 40 0 48" fill="none" stroke="C" stroke-width="4"/>',
+ polish:'<circle cx="32" cy="38" r="18" fill="none" stroke="C" stroke-width="5"/><circle cx="32" cy="38" r="7" fill="C"/><path d="M32 6v10M20 10l4 8M44 10l-4 8" stroke="C" stroke-width="5" stroke-linecap="round"/>',
+ two:'<text x="32" y="44" text-anchor="middle" font-family="Sans" font-weight="800" font-size="30" fill="C">2K</text><circle cx="32" cy="32" r="26" fill="none" stroke="C" stroke-width="5"/>',
+};
+const ic=(k,c)=>`<svg viewBox="0 0 64 64">${IC[k].replaceAll('"C"','"'+c+'"')}</svg>`;
+const ANN=[
+ {id:'p4',img:'sikkens',brand:'SIKKENS',code:'Autoclear',name:'Plus HS<br>Clearcoat',bg:['#3B1240','#140814'],acc:'#E07ACB',chip:'#8E2A86',
+  f:[['layers','High<br>Solids'],['two','2K<br>Clearcoat'],['spark','High<br>Gloss']]},
+ {id:'p5',img:'ppg',brand:'PPG',code:'D800',name:'Deltron<br>Clear',bg:['#12362A','#071510'],acc:'#8FE0B5',chip:'#1F7A55',
+  f:[['globe','Global<br>Refinish'],['two','2K<br>Clear'],['spark','Deltron<br>System']]},
+ {id:'p6',img:'hymax',brand:'HYMAX',code:'C010',name:'Scratch<br>Resistant<br>Clear',bg:['#0E3A66','#06121F'],acc:'#5EC0F5',chip:'#1D6FB5',
+  f:[['shield','Scratch<br>Resistant'],['two','With H066<br>Hardener'],['spark','Hyflow<br>Range']]},
+ {id:'p8',img:'farecla',brand:'FARÉCLA',code:'G3',name:'Premium<br>Abrasive<br>Compound',bg:['#3A2E05','#141003'],acc:'#F7CF3A',chip:'#B88E00',
+  f:[['polish','Abrasive<br>Compound'],['layers','Step 1<br>of 2'],['drop','1 kg<br>Bottle']]},
+];
+document.getElementById('anns').innerHTML=ANN.map(a=>`
+<div class="post ann" id="${a.id}">
+  <div class="bg" style="background:radial-gradient(90% 70% at 75% 55%,${a.bg[0]} 0%,${a.bg[1]} 75%)"></div>
+  <div class="streak"></div><div class="floor"></div>
+  <div class="bar"></div>
+  <div class="barL" style="background:${a.chip}"><span>ANNOUNCEMENT</span></div>
+  <div class="barR"><span class="brandchip" style="background:${a.chip}">${a.brand}</span><img class="tct" src="../logo.png"></div>
+  <div class="code" style="${a.code.length>5?'font-size:120px':''}">${a.code}</div>
+  <div class="name" style="color:${a.acc}">${a.name}</div>
+  <div class="rule" style="background:${a.acc}"></div>
+  <div class="refl"><img src="../cut/${a.img}.png"></div>
+  <div class="prod"><img src="../cut/${a.img}.png"></div>
+  <div class="feats">${a.f.map(([k,l])=>`<div class="feat"><div class="ic">${ic(k,a.chip)}</div>${l}</div>`).join('')}</div>
+  <div class="foot">AVAILABLE NOW AT TOP COLOURS TRADING · MUSCAT</div>
+</div>`).join('');
+window.ready=document.fonts.ready.then(()=>Promise.all([...document.images].map(i=>i.decode().catch(()=>0))));
+</script>
+</body></html>

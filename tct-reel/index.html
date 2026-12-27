@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:Serif;src:url(fonts/DMSerifDisplay.ttf)}
+@font-face{font-family:Sans;src:url(fonts/Inter.ttf)}
+html,body{margin:0;padding:0;background:#F3EDE1;overflow:hidden}
+#stage{position:relative;width:1080px;height:1920px;overflow:hidden;background:radial-gradient(120% 70% at 50% 35%,#F8F3EA 0%,#F1EADC 70%,#E9DFCC 100%)}
+.abs{position:absolute;left:0;top:0}
+#logo{width:210px}
+#word{font-family:Serif;font-size:50px;letter-spacing:6px;color:#C8282E;white-space:nowrap}
+#sub{font-family:Sans;font-weight:600;font-size:19px;letter-spacing:7px;color:#7A6A5A;white-space:nowrap}
+svg,#gl{position:absolute;left:0;top:0}
+#gl{width:1080px;height:1920px;filter:drop-shadow(0 30px 26px rgba(50,30,10,.28)) drop-shadow(0 8px 8px rgba(50,30,10,.16))}
+#label{font-family:Serif;font-size:122px;color:#1E130C;white-space:nowrap}
+#cap{font-family:Sans;font-weight:600;font-size:29px;letter-spacing:5px;color:#1E130C;white-space:nowrap;text-transform:uppercase}
+#count{font-family:Sans;font-weight:700;font-size:21px;letter-spacing:5px;color:#1E130C;white-space:nowrap}
+#foot{font-family:Sans;font-weight:600;font-size:19px;letter-spacing:6px;color:#7A6A5A;white-space:nowrap}
+.end{font-family:Sans;color:#FFF8EE;white-space:nowrap}
+#h1{font-family:Serif;font-size:84px;line-height:1.02;color:#FFF8EE;text-align:center;white-space:nowrap}
+</style></head>
+<body><div id="stage">
+<svg width="1080" height="1920" viewBox="0 0 1080 1920">
+  <defs><path id="arc" d=""/></defs>
+  <path id="blob" d=""/>
+  <g id="arcg"><text id="arct" font-family="Serif" font-size="132" fill="#1E130C"><textPath id="tp" href="#arc"></textPath></text></g>
+</svg>
+<canvas id="gl" width="1080" height="1920"></canvas>
+<img id="logo" class="abs" src="logo.png">
+<div id="word" class="abs">TOP COLOURS TRADING</div>
+<div id="sub" class="abs">MUSCAT · SULTANATE OF OMAN</div>
+<div id="label" class="abs"></div>
+<div id="cap" class="abs"></div>
+<div id="count" class="abs"></div>
+<div id="foot" class="abs">MABELAH INDUSTRIAL AREA 6 · MUSCAT</div>
+<div id="h1" class="abs">Automotive Paint<br>&amp; Refinish Supplies</div>
+<div id="c1" class="abs end" style="font-size:34px;font-weight:600;letter-spacing:1px">+968 2445 8739 &nbsp;·&nbsp; +968 9517 0730</div>
+<div id="c2" class="abs end" style="font-size:32px;font-weight:500;letter-spacing:1px">tqtpaint@gmail.com</div>
+<div id="c3" class="abs end" style="font-size:21px;font-weight:600;letter-spacing:6px;opacity:.85">MABELAH INDUSTRIAL AREA 6 · MUSCAT</div>
+</div>
+<script type="module">
+import * as THREE from './lib/three.module.js';
+// kind: lathe = round can/bottle, box = rectangular tin (depth = d × width), flat = rocks only
+const BRANDS=[
+ {id:'sikkens',  name:'Sikkens',   cap:'Autoclear Plus HS',         col:'#B9509F', kind:'box', d:0.45},
+ {id:'ppg',      name:'PPG',       cap:'Deltron D800 Clear',        col:'#78BE96', kind:'lathe'},
+ {id:'octoral',  name:'Octoral',   cap:'HS Low Gloss Clear',        col:'#F0A43A', kind:'lathe'},
+ {id:'debeer',   name:'De Beer',   cap:'8-104 HS Clear Coat',       col:'#6A6ED0', kind:'lathe'},
+ {id:'autolux',  name:'AutoLux',   cap:'AL313 HS Clearcoat',        col:'#93C255', kind:'lathe'},
+ {id:'hymax',    name:'Hymax',     cap:'C010 Clear · H066 Hardener',col:'#43A2DE', kind:'flat'},
+ {id:'farecla',  name:'Farécla',   cap:'G3 Premium Compound',       col:'#F4C42C', kind:'lathe'},
+ {id:'karocle',  name:'Karocle',   cap:'StarClear Clear Coat',      col:'#4F68D2', kind:'box', d:0.8},
+ {id:'abel',     name:'Abel Auto', cap:'Abel Protect 4',            col:'#D2563E', kind:'lathe'},
+ {id:'3m',       name:'3M',        cap:'Perfect-It Fine Compound',  col:'#4DB3C9', kind:'lathe'},
+ {id:'carshine', name:'Car Shine', cap:'Rubberised Under Coating',  col:'#EDBB33', kind:'lathe'},
+ {id:'devilbiss',name:'DeVilbiss', cap:'Spray Guns',                col:'#E8813A', kind:'flat'},
+];
+const END_COL='#2C5FA8', N=BRANDS.length;
+const T_IN=2.9, SEG=1.55, MOVE=0.6, T_OUT=T_IN+(N-1)*SEG+1.0, DUR=T_OUT+5.0;
+window.DUR=DUR;
+const $=id=>document.getElementById(id);
+const cl=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+const lerp=(a,b,u)=>a+(b-a)*u;
+const prog=(t,a,b)=>cl((t-a)/(b-a));
+const eio=u=>u<.5?4*u*u*u:1-Math.pow(-2*u+2,3)/2;
+const eout=u=>1-Math.pow(1-u,3);
+const eback=u=>{const c1=1.5,c3=c1+1;return 1+c3*Math.pow(u-1,3)+c1*Math.pow(u-1,2)};
+const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const mix=(a,b,u)=>{const A=hex(a),B=hex(b);return 'rgb('+A.map((v,i)=>Math.round(lerp(v,B[i],u))).join(',')+')'};
+
+/* ── three.js: pixel-aligned perspective camera (z=0 plane == screen pixels) ── */
+const renderer=new THREE.WebGLRenderer({canvas:$('gl'),alpha:true,antialias:true,preserveDrawingBuffer:true});
+renderer.setPixelRatio(1); renderer.setSize(1080,1920,false); renderer.outputColorSpace=THREE.SRGBColorSpace;
+const scene=new THREE.Scene();
+const D=3200, cam=new THREE.PerspectiveCamera(2*Math.atan(960/D)*180/Math.PI,1080/1920,10,20000); cam.position.set(0,0,D);
+scene.add(new THREE.AmbientLight(0xffffff,2.1));
+const key=new THREE.DirectionalLight(0xffffff,1.3); key.position.set(-0.8,0.5,1); scene.add(key);
+const rim=new THREE.DirectionalLight(0xfff2e0,0.6); rim.position.set(1,0.2,-0.4); scene.add(rim);
+
+const BOX_W=600, BOX_H=720;   // fit box for the centred product, in px
+const profiles=await (await fetch('cut/profiles.json')).json();
+const loader=new THREE.TextureLoader();
+const loadTex=src=>new Promise(r=>loader.load(src,tx=>{tx.colorSpace=THREE.SRGBColorSpace;tx.anisotropy=8;r(tx)}));
+
+function latheMesh(b,tex,P){
+  const k=Math.min(BOX_W/P.w,BOX_H/P.h), W=P.w, H=P.h;
+  const rows=P.rows, n=rows.length, cs=rows.filter(Boolean).map(r=>(r[0]+r[1])/2).sort((a,b)=>a-b), cx=cs[cs.length>>1];
+  const pts=[]; let first=-1,last=-1;
+  rows.forEach((r,i)=>{ if(r){ if(first<0)first=i; last=i; } });
+  pts.push(new THREE.Vector2(0.001,(H-(first/(n-1))*H)*k));
+  for(let i=first;i<=last;i++){ const r=rows[i]; if(!r)continue;
+    const rad=Math.max(1,Math.max(r[1]-cx,cx-r[0])); const y=(H-(i/(n-1))*H)*k; pts.push(new THREE.Vector2(rad*k,y)); }
+  pts.push(new THREE.Vector2(0.001,(H-(last/(n-1))*H)*k));
+  pts.reverse();   // bottom → top so faces point outward
+  let g=new THREE.LatheGeometry(pts,96).toNonIndexed();
+  const pos=g.attributes.position, uv=new Float32Array(pos.count*2);
+  for(let t=0;t<pos.count;t+=3){
+    const zc=(pos.getZ(t)+pos.getZ(t+1)+pos.getZ(t+2))/3, sgn=zc>=0?1:-1;
+    for(let j=0;j<3;j++){ const x=pos.getX(t+j), y=pos.getY(t+j);
+      uv[(t+j)*2]=(cx+sgn*x/k)/W; uv[(t+j)*2+1]=y/(H*k); }
+  }
+  g.setAttribute('uv',new THREE.BufferAttribute(uv,2)); g.computeVertexNormals();
+  return new THREE.Mesh(g,new THREE.MeshLambertMaterial({map:tex,alphaTest:0.35,side:THREE.FrontSide}));
+}
+function edgeStripTex(img,fromLeft){
+  const c=document.createElement('canvas'); c.width=8; c.height=256; const x=c.getContext('2d');
+  const sx=fromLeft?img.width*0.03:img.width*0.95;
+  x.drawImage(img,sx,0,img.width*0.02,img.height,0,0,8,256);
+  const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; return t;
+}
+function boxMesh(b,tex,P){
+  const k=Math.min(BOX_W/P.w,BOX_H/P.h), w=P.w*k, h=P.h*k, d=w*b.d;
+  const g=new THREE.BoxGeometry(w,h,d); g.translate(0,h/2,0);
+  const side=new THREE.MeshLambertMaterial({map:edgeStripTex(tex.image,true)});
+  const side2=new THREE.MeshLambertMaterial({map:edgeStripTex(tex.image,false)});
+  const cap=new THREE.MeshLambertMaterial({color:0x9a9ea6});
+  const face=new THREE.MeshLambertMaterial({map:tex,alphaTest:0.35});
+  return new THREE.Mesh(g,[side2,side,cap,cap,face,face]);
+}
+function flatMesh(b,tex,P){
+  const k=Math.min(BOX_W/P.w,BOX_H/P.h), w=P.w*k, h=P.h*k, grp=new THREE.Group();
+  const m=new THREE.MeshLambertMaterial({map:tex,alphaTest:0.35});
+  const f=new THREE.Mesh(new THREE.PlaneGeometry(w,h),m); f.position.set(0,h/2,3); grp.add(f);
+  const bk=new THREE.Mesh(new THREE.PlaneGeometry(w,h),m); bk.position.set(0,h/2,-3); bk.rotation.y=Math.PI; grp.add(bk);
+  return grp;
+}
+const objs=[];
+for(const b of BRANDS){
+  const tex=await loadTex(`cut/${b.id}.png`), P=profiles[b.id];
+  const mesh=b.kind==='lathe'?latheMesh(b,tex,P):b.kind==='box'?boxMesh(b,tex,P):flatMesh(b,tex,P);
+  const roll=new THREE.Group(); roll.add(mesh); scene.add(roll); objs.push({roll,mesh,b});
+}
+
+function blobPath(cx,cy,r,rot){
+  const n=11,pts=[];for(let i=0;i<n;i++){const a=rot+i/n*Math.PI*2;const rr=r*(1+0.025*Math.sin(i*2.3));pts.push([cx+rr*Math.cos(a),cy+rr*Math.sin(a)])}
+  let d='';for(let i=0;i<n;i++){const p0=pts[(i-1+n)%n],p1=pts[i],p2=pts[(i+1)%n];
+    const m0=[(p0[0]+p1[0])/2,(p0[1]+p1[1])/2],m1=[(p1[0]+p2[0])/2,(p1[1]+p2[1])/2];
+    d+=(i?'':'M'+m0[0].toFixed(1)+' '+m0[1].toFixed(1))+' Q'+p1[0].toFixed(1)+' '+p1[1].toFixed(1)+' '+m1[0].toFixed(1)+' '+m1[1].toFixed(1)}
+  return d+'Z';
+}
+const ARC_R=630, circ=2*Math.PI*ARC_R;
+$('tp').textContent='PAINT · POLISH · PROTECT · PAINT · POLISH · PROTECT · ';
+$('tp').setAttribute('textLength',circ.toFixed(1));
+$('tp').setAttribute('lengthAdjust','spacing');
+
+function place(el,x,y,s=1,r=0,o=1){
+  const w=el.offsetWidth,h=el.offsetHeight;
+  el.style.transform=`translate(${(x-w/2).toFixed(2)}px,${(y-h/2).toFixed(2)}px) rotate(${r.toFixed(3)}deg) scale(${s.toFixed(4)})`;
+  el.style.opacity=o.toFixed(3);
+}
+
+window.render=function(t){
+  let idx;
+  if(t<T_IN) idx=lerp(-3.4,0,eout(prog(t,1.7,T_IN)));
+  else { const k=Math.floor((t-T_IN)/SEG), u=(t-T_IN)-k*SEG, hold=SEG-MOVE;
+         idx = k>=N-1 ? N-1 : k+(u<hold?0:eback(cl((u-hold)/MOVE))); }
+  const iRound=cl(Math.round(idx),0,N-1);
+  const om=eio(prog(t,T_OUT-0.3,T_OUT+1.1));
+  const fanIdx=lerp(idx,(N-1)/2,om);
+
+  const i0=cl(Math.floor(idx),0,N-1),i1=cl(i0+1,0,N-1),fr=cl(idx-Math.floor(idx));
+  let col=idx<0?BRANDS[0].col:mix(BRANDS[i0].col,BRANDS[i1].col,eio(fr));
+  if(om>0) col=mix(BRANDS[N-1].col,END_COL,om);
+  const br=eback(prog(t,1.3,2.3));
+  const bcy=lerp(2750,1540,br)+lerp(0,-50,om), bR=lerp(560,700,br)+lerp(0,100,om);
+  $('blob').setAttribute('d',blobPath(540,bcy,bR,t*0.12));
+  $('blob').setAttribute('fill',col);
+  $('arc').setAttribute('d',`M ${540-ARC_R} ${bcy} a ${ARC_R} ${ARC_R} 0 1 1 ${2*ARC_R} 0 a ${ARC_R} ${ARC_R} 0 1 1 ${-2*ARC_R} 0`);
+  $('arcg').setAttribute('transform',`rotate(${(-t*7-idx*18-om*30).toFixed(2)} 540 ${bcy.toFixed(1)})`);
+  $('arct').setAttribute('opacity',prog(t,1.6,2.4).toFixed(3));
+  $('arct').setAttribute('fill',mix('#1E130C','#FFF8EE',prog(t,T_OUT+0.3,T_OUT+0.9)));
+
+  // products: wheel position + 3D turn
+  const R=lerp(1500,1000,om), step=lerp(21,8.6,om)*Math.PI/180, baseY=lerp(1180,1120,om);
+  objs.forEach(({roll,mesh,b},i)=>{
+    const rel=i-fanIdx, th=rel*step;
+    const x=540+R*Math.sin(th), y=baseY+R*(1-Math.cos(th));
+    const near=Math.exp(-rel*rel*1.3);
+    const s=lerp(lerp(0.56,1,near),0.33,om);
+    const bob=Math.sin(t*1.9+i*1.3)*10*(1-om);
+    const rollDeg=th*180/Math.PI*0.9+Math.sin(t*1.4+i)*2.4*(1-om);
+    roll.position.set(x-540,960-(y+bob),0); roll.scale.setScalar(s); roll.rotation.z=-rollDeg*Math.PI/180;
+    roll.visible=Math.abs(i-idx)<4.5||om>0;
+    roll.renderOrder=100-Math.round(Math.abs(rel)*10);
+    // yaw: face the centre, full spin on arrival, gentle sway, one more spin in the finale
+    const arrive=cl(idx-(i-1)), sway=Math.sin(t*1.6+i*0.9)*lerp(0.15,0.34,near);
+    const outSpin=eio(prog(t,T_OUT+0.1+i*0.07,T_OUT+1.5+i*0.07));
+    let yaw;
+    if(b.kind==='flat') yaw=-th*0.9+Math.sin(t*1.3+i)*0.45*(1-om)+Math.sin(outSpin*Math.PI)*0.6;
+    else yaw=-th*1.1+(1-near)*0+2*Math.PI*eio(arrive)+sway*(1-om)+2*Math.PI*outSpin;
+    mesh.rotation.y=yaw;
+  });
+  renderer.render(scene,cam);
+
+  const lp=eback(prog(t,0.05,0.85)), mv=eio(prog(t,1.2,2.1));
+  place($('logo'),540,lerp(760,175,mv),lerp(1.6,1,mv)*lerp(.55,1,lp),lerp(-8,0,lp),prog(t,0.02,0.35));
+  const wp=eout(prog(t,0.55,1.15));
+  place($('word'),540,lerp(1040,325,mv)+lerp(40,0,wp),lerp(1.25,1,mv),0,wp);
+  place($('sub'),540,lerp(1112,373,mv)+lerp(30,0,eout(prog(t,0.75,1.3))),lerp(1.2,1,mv),0,prog(t,0.75,1.3));
+
+  const d=Math.abs(idx-Math.round(idx));
+  const lo=cl(1-d*4.2)*prog(t,2.35,2.95)*(1-prog(t,T_OUT-0.35,T_OUT+0.1));
+  const sgn=(idx-Math.round(idx))>0?-1:1;
+  $('label').textContent=BRANDS[iRound].name;
+  $('cap').textContent=BRANDS[iRound].cap;
+  $('count').textContent=String(iRound+1).padStart(2,'0')+'  /  '+String(N).padStart(2,'0');
+  place($('label'),540,1350+sgn*d*70,1,0,lo);
+  place($('cap'),540,1448+sgn*d*50,1,0,lo);
+  place($('count'),540,1530,1,0,lo*0.8);
+  place($('foot'),540,1840,1,0,prog(t,2.2,2.8)*(1-prog(t,T_OUT,T_OUT+0.4))*0.9);
+
+  const e=k=>eout(prog(t,T_OUT+0.7+k*0.2,T_OUT+1.4+k*0.2));
+  place($('h1'),540,1440+lerp(50,0,e(0)),1,0,e(0));
+  place($('c1'),540,1620+lerp(40,0,e(1)),1,0,e(1));
+  place($('c2'),540,1685+lerp(40,0,e(2)),1,0,e(2));
+  place($('c3'),540,1790+lerp(30,0,e(3)),1,0,e(3)*0.85);
+};
+await document.fonts.ready;
+await Promise.all([...document.images].map(i=>i.decode().catch(()=>0)));
+render(0);
+window.ready=true;
+</script></body></html>

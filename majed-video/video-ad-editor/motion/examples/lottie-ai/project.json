@@ -1,0 +1,15 @@
+{
+ "name": "lottie-ai — مثال: كل رسمة بالفيلم طالعة من موديل OmniLottie (جملة ← أنيميشن متجهي)",
+ "fps": 60, "width": 1080, "height": 1920,
+ "bpm": 120, "beatsPerBar": 4, "beatOffset": 0, "duration": 12,
+ "palette": { "bg": "#F3F1EA", "ink": "#14171A", "acc": "#FF5B22", "clay": "#C93A0B", "hi": "#FFC42E", "mut": "#7B8087", "green": "#12805C", "sky": "#BFE3F2" },
+ "fonts": { "display": "Cairo", "body": "IBM Plex Sans Arabic", "num": "Inter" },
+ "post": { "grain": 0.025, "vignette": 0 },
+ "motionBlur": { "samples": 6, "shutter": 0.55, "transitions": true },
+ "scenes": [
+  { "id": "hook", "file": "scenes/hook.js", "start": 0, "end": 2.5 },
+  { "id": "show", "file": "scenes/show.js", "start": 2.5, "end": 7.5, "transition": { "type": "push", "dur": 0.4, "dir": "up" } },
+  { "id": "wall", "file": "scenes/wall.js", "start": 7.5, "end": 9.5 },
+  { "id": "end", "file": "scenes/end.js", "start": 9.5, "end": 12, "transition": { "type": "push", "dur": 0.4, "dir": "up" } }
+ ]
+}

@@ -38,6 +38,9 @@ function serve() {
       else if (u.startsWith('/@logos/')) file = path.join(LOGOS, u.slice(8));
       else file = path.join(ROOT, u);
       if (u === '/' || u === '') { rsp.writeHead(302, { Location: '/motion/engine.html?proj=/proj/' }); return rsp.end(); }
+      if (u === '/motion/styles.js') {   // 🎨 ستايلات المستخدم المسروقة (35_moves.py steal) تنحط قبل البنك
+        try { const src = require('./styles.js').bundle(); rsp.writeHead(200, { 'Content-Type': TYPES['.js'], 'Cache-Control': 'no-store' }); return rsp.end(src); } catch (e) { console.log('  ⚠ styles bundle: ' + e.message); }
+      }
       fs.readFile(file, (err, data) => {
         if (err) { rsp.writeHead(404); return rsp.end('404 ' + u); }
         rsp.writeHead(200, { 'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' }); rsp.end(data);
@@ -93,6 +96,8 @@ function encode(frameDir, fps, out, startNumber = 0, count = null) {
         const f = path.join(dir, `t${t.toFixed(3).padStart(8, '0')}.png`); fs.writeFileSync(f, b64(d)); console.log(`  ✓ ${path.relative(PROJ, f)}  (${Date.now() - t0} ms)`);
       }
       const gpu = await page.evaluate('MOTION.gpu'); if (gpu) console.log('  GPU: ' + gpu);
+      const cues = await page.evaluate('MOTION.cues || []');   // 🔊 ضربات الفيزياء (FX.physics) ← عناصر جاهزة تنضاف لـsfx.json
+      if (cues.length) { fs.writeFileSync(path.join(R, 'physics-sfx.json'), JSON.stringify(cues.sort((a, b) => a.at - b.at), null, 1)); console.log(`  🔊 renders/physics-sfx.json (${cues.length} ضربة — انسخ اللي تبيه لـsfx.json)`); }
       const sheet = await page.evaluate((ts) => MOTION.contactSheet(ts, Math.min(ts.length, 5)), times);
       fs.writeFileSync(path.join(dir, 'contact.png'), b64(sheet)); console.log('  ✓ renders/preview/contact.png');
       return;

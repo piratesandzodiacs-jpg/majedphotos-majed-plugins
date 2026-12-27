@@ -7,6 +7,15 @@
 - Any Arabic text inside an image must be written correctly, right to left, with properly joined letters.
 
 <!-- trail:begin -->
+# Garage videos (Moosa Mohsin TRD Garage)
+
+- For any car clip, reel or montage, read and follow `garage-montage/skills/garage-montage/SKILL.md` first. It holds the owner's fixed rules, so do not ask him to repeat them.
+- Every licence plate is covered automatically with the garage plate, locked to the real plate (tilt, perspective, entering and leaving the frame), using `garage-montage/skills/garage-montage/scripts/garage_plate.py`. Do not hand-write a new tracker.
+- Deliver one file per video, 4K only. Do not render or send a lighter or second version unless he asks, so the work finishes faster.
+- Every video ends the same way, never on black: the last car shot keeps moving, goes soft, fog rolls in and the small garage badge drops in from above. Use `garage-montage/skills/garage-montage/scripts/garage_end.py`; song only, no effect sound there.
+- Car logo from behind the roof: same tool, `--logo` and `--roof`, only when he asks for it.
+- This repository is public: never commit raw clips or frames with readable plates.
+
 ## Project memory
 
 This project's shared memory lives in `.trail/` (a Markdown Obsidian vault).
