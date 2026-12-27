@@ -1,0 +1,39 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLAUDE_BLOG_BRAIN_AS_OF: "2026-11-11"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1, SHA-pinned
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0, SHA-pinned
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install -e .
+      - name: Compile
+        run: python -m compileall scripts claude_blog_brain tests
+      - name: CLI smoke
+        run: claude-blog-brain --help
+      - name: Template vault lint
+        run: python scripts/lint_vault.py --vault assets/template-brain --template
+      - name: Pipeline tests
+        run: python tests/test_pipeline.py
+      - name: Demo vault drift
+        run: |
+          python scripts/build_demo_vault.py
+          git diff --exit-code -- examples/sample-vault
+      - name: Release package and audit
+        run: python scripts/package_release.py --version 0.1.0

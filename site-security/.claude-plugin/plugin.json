@@ -1,0 +1,8 @@
+{
+  "name": "site-security",
+  "version": "1.0.0",
+  "description": "فحص أمان المواقع وإصلاحه — 27 فحص: تسجيل الدخول و2FA، المفاتيح والأسرار وتاريخ Git، صلاحيات قاعدة البيانات (RLS)، HTTPS وHSTS، كلمات السر، فحص النماذج، XSS، الأدمن، السجل، SQL injection، rate limiting، CORS، الهيدرز، الكوكيز، CSRF، استرجاع كلمة السر، رفع الملفات، الدفع، debug، المكتبات، الملفات المكشوفة، ومراجعة كاملة واختبار اختراق آمن. Website security audit and hardening.",
+  "author": { "name": "Moosa Mohsin TRD Garage" },
+  "license": "MIT",
+  "keywords": ["security", "audit", "rls", "csrf", "xss", "secrets", "headers", "pentest"]
+}
