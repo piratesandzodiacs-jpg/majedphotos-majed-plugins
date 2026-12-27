@@ -124,6 +124,16 @@ Not part of `ctx`; import it from a scene with `import * as K from '/motion/kit3
 | 3D words | `await loadWords(url)` + `await ready3DText()` then `word3D(ctx,text,{depth,bevel,face,side})`; paths come from `scripts/45_text3d.py` |
 | sound | `whooshes(fn,{from,to,r,thr,pitch})` · `dedupeCues` — used by `scripts/46_motion_sfx.mjs <proj>` with `<proj>/motion.mjs` |
 
+### Lottie files (`motion/lottie.js`)
+Any Lottie JSON can be drawn inside a scene, on film time. It works with files from `scripts/42_lottie.py`, LottieFiles or After Effects. Playback is deterministic and interpolates between keyframes, so an 8 fps file still moves at 60 fps. The scene file must be a module:
+```js
+import { lottie } from '/motion/lottie.js';
+MOTION.scene({ id: 's1',
+  async setup(ctx) { this.gear = await lottie('assets/gear.json', { tint: { 0: ctx.P.acc } }); },   // tint: layer index → color; recolor: { '#old': '#new' }
+  draw(t, lt, ctx) { this.gear.draw(ctx.X, lt, { x: 540, y: 900, size: 600, loop: true, speed: 1, alpha: 1, rot: 0 }); } });
+```
+Working example: `motion/examples/lottie-ai/`. Choosing a model: `references/ai-models.md`.
+
 ## 4. Example: 3D scene with bloom
 ```js
 MOTION.scene({ id: 'core',

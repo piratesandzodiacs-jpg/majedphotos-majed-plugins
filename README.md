@@ -23,6 +23,25 @@ Based on [majed-video](https://github.com/majedphotos/video-ad-editor) v6.8.1 by
 ### Install
 Zip the `majed-video/` folder and upload it in claude.ai → Settings → Plugins (replacing the current *majed-video* upload). Or add this repo as a marketplace in Claude Code.
 
+## `garage-montage/` — the garage's fixed editing system
+
+The owner's rules plus the tools that apply them: plate cover, lettering, car logo from behind the roof, and the fog ending. Start at `skills/garage-montage/SKILL.md`.
+
+## Everything else in this repository
+
+Merged from the owner's other repositories and branches in December 2026.
+
+| Folder | What it is |
+|---|---|
+| `exports/` | Older reels, posters and stickers, with the scripts that made them (from `video-ad-editor`) |
+| `garage/` | First version of the garage kit: end card, titles, plate tracker (from `video-ad-editor`, kept for reference) |
+| `sticker/`, `trd-logo/`, `logo-cuts/`, `logo-reveals/` | 3D stickers, TRD logo spins and car logo reveals |
+| `benz-scene/`, `bmw-scene/`, `gtr-scene/`, `lexus-nx350-story/`, `garage-reel/`, `dot-film/` | Scenes and reels |
+| `tct-reel/` | Top Colours Trading reel and Instagram posts |
+| `.claude/skills/` | Skills Claude loads when it works in this repository |
+
+**B Studio** is not copied here: its licence forbids putting it inside another project. Install it from its own page: https://github.com/bassam-pt95/edit-studio
+
 ## `site-security/` — website security audit and hardening
 
 One skill, 27 checks, with an Arabic report ranked by severity. Say "افحص أمان موقعي", "مراجعة أمنية كاملة", or a check number ("سوّ الفحص 12").
