@@ -380,7 +380,7 @@ def main():
     if not os.path.exists(lk) or o.relock and ref is not None:
         if len(see): y0, y1 = int(np.nanmin(box[:, 1])) - 260, int(np.nanmax(box[:, 1] + box[:, 3])) + 260
         q = np.array([[float(v) for v in p.split(',')] for p in o.corners.split()]) if o.corners else None
-        if q is not None and not len(see): y0, y1 = int(q[:, 1].min()) - 600, int(q[:, 1].max()) + 600
+        if q is not None: a, b = int(q[:, 1].min()) - 600, int(q[:, 1].max()) + 600; y0, y1 = (min(a, y0), max(b, y1)) if len(see) else (a, b)      # given corners always count: masking tape can pass for a yellow plate
         y0, y1 = max(0, y0) // 2 * 2, min(c.H, y1) // 2 * 2; OH = y1 - y0
         if n * OH * c.W > 7e9: sys.exit('clip too long for one go: split it into parts under ~20 s')
         f0 = next(f for _, f in c.read(start=ref, count=1)); q = corners(f0, box[ref]) if q is None else q
