@@ -12,7 +12,7 @@
 - For any car clip, reel or montage, read and follow `garage-montage/skills/garage-montage/SKILL.md` first. It holds the owner's fixed rules, so do not ask him to repeat them.
 - Every licence plate is covered automatically with the garage plate, locked to the real plate (tilt, perspective, entering and leaving the frame), using `garage-montage/skills/garage-montage/scripts/garage_plate.py`. Do not hand-write a new tracker.
 - Deliver one file per video, 4K only. Do not render or send a lighter or second version unless he asks, so the work finishes faster.
-- Every video ends the same way, never on black: the last car shot keeps moving, goes soft, fog rolls in and the small garage logo comes in two steps: the Corvette drops in from above alone, then the yellow name shoots out from behind it and locks in place, with a flash and a shine. Use `garage-montage/skills/garage-montage/scripts/garage_end.py`; song only, no effect sound there.
+- Every video ends the same way, never on black: the last car shot keeps moving, goes soft, fog rolls in and the small garage logo comes in two steps: the Corvette drops in from above alone, then the yellow name shoots out from behind it and locks in place, with a flash and a shine. Use `garage-montage/skills/garage-montage/scripts/garage_end.py`; song only, no effect sound there. The song plays at full strength to the last frame of every video: if the song itself stops or fades out, carry it on from the same song on the beat.
 - Car logo from behind the roof: same tool, `--logo` and `--roof`, only when he asks for it.
 - This repository is public: never commit raw clips or frames with readable plates.
 
