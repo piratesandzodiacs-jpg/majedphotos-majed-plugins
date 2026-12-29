@@ -1,4 +1,4 @@
-"""A yellow arrow that lands on a spot of the car on the beat, its words on a dark plate above it, both carried by the car's own surface.
+"""A red arrow that lands on a spot of the car on the beat, its words on a red plate with a black edge above it, both carried by the car's own surface.
   T = track(clip, start_s, seconds, t_ref_s, (x, y))     positions in 2160x3840, one per source frame, t_ref counted from start_s
   A = Arrow("REMOVED"); A.draw(frame, point, offset, n, out)     n: frames since it starts (it lands at n = LAND), out: 1 .. 0 to leave
 Start it LAND frames before a beat, and put a real sound on both: a swish when it starts, a hit when it lands."""
@@ -23,7 +23,7 @@ class Arrow:
         L = np.zeros((y1 - y0, x1 - x0), np.uint8); K = L.copy(); f = lambda v: tuple(int(round(z * 16)) for z in v - np.float64([x0, y0])); nn = np.array([-u[1], u[0]]); cv2.line(L, f(S), f(tip - u * 46), 255, 16, cv2.LINE_AA, 4); cv2.fillConvexPoly(L, np.array([f(tip), f(tip - u * 88 + nn * 38), f(tip - u * 88 - nn * 38)], np.int32), 255, cv2.LINE_AA, 4)
         if n >= LAND and n < LAND + 26: Q = np.zeros_like(L); j = n - LAND; cv2.circle(Q, f(P), int((34 + 60 * eo(j / 14)) * 16), int(255 * (1 - j / 26)), 9, cv2.LINE_AA, 4); L = np.maximum(L, Q)
         g_ = eo((n - 1) / 9); sk = 28; cv2.fillConvexPoly(K, np.array([f(C + [-hw + sk, -hh * g_]), f(C + [hw + sk, -hh * g_]), f(C + [hw - sk, hh * g_]), f(C + [-hw - sk, hh * g_])], np.int32), 255, cv2.LINE_AA, 4)
-        b = o[y0:y1, x0:x1].astype(np.float32); a = L.astype(np.float32) / 255 * out; k_ = K.astype(np.float32) / 255 * out; b *= 1 - cv2.GaussianBlur(np.maximum(a, k_), (0, 0), 10)[..., None] * .45; b = b * (1 - a[..., None]) + np.float32([0, 205, 255]) * a[..., None]; b = b * (1 - k_[..., None] * .9) + np.float32([16, 14, 14]) * k_[..., None] * .9; v = eo((n - 4) / 7) * out
+        b = o[y0:y1, x0:x1].astype(np.float32); a = L.astype(np.float32) / 255 * out; k_ = K.astype(np.float32) / 255 * out; b *= 1 - cv2.GaussianBlur(np.maximum(a, k_), (0, 0), 10)[..., None] * .45; b = b * (1 - a[..., None]) + np.float32(D3.RED) * a[..., None]; kb = np.roll(k_, (22, 16), (0, 1))[..., None]; b = b * (1 - kb) + np.float32([12, 11, 11]) * kb; b = b * (1 - k_[..., None] * .96) + np.float32([26, 18, 196]) * k_[..., None] * .96; v = eo((n - 4) / 7) * out
         o[y0:y1, x0:x1] = np.clip(b + .5, 0, 255).astype(np.uint8)
-        if v > 0: D3.paste(o, D3.solid([p + C for p in s.q], C, -12, 50 * (1 - v / max(out, 1e-3)) - 14, s.h * .26, (253, 252, 250), .9 + .1 * v), v, .3)
+        if v > 0: D3.paste(o, D3.solid([p + C for p in s.q], C, -12, 50 * (1 - v / max(out, 1e-3)) - 14, s.h * .26, (253, 252, 250), .9 + .1 * v, side_col=(14, 10, 70)), v, .3)
         return o
