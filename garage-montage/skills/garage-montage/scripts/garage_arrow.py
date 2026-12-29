@@ -2,7 +2,7 @@
   T = track(clip, start_s, seconds, t_ref_s, (x, y))     positions in 2160x3840, one per source frame, t_ref counted from start_s
   A = Arrow("REMOVED"); A.draw(frame, point, offset, n, out)     n: frames since it starts (it lands at n = LAND), out: 1 .. 0 to leave
 Start it LAND frames before a beat, and put a real sound on both: a swish when it starts, a hit when it lands."""
-import numpy as np, cv2, garage_plate as g, garage_year as Y
+import numpy as np, cv2, garage_plate as g, garage_year as Y, garage_3d as D3
 from scipy.ndimage import gaussian_filter1d as gf
 W, H = 2160, 3840; LAND = 11; eo = lambda x: 1 - (1 - min(1, max(0, x))) ** 3
 def track(clip, start, seconds, tref, pt, r=230):
@@ -14,7 +14,7 @@ def track(clip, start, seconds, tref, pt, r=230):
     return gf(R * 2, 1.2, axis=0, mode='nearest'), w
 class Arrow:
     def __init__(s, text, cap=118):
-        q = sum(Y.word(text.upper(), cap), []); a = np.concatenate(q); s.w, s.h = a[:, 0].max() - a[:, 0].min(), cap; o = [a[:, 0].min() - 8, a[:, 1].min() - 8]; m = np.zeros((int(np.ptp(a[:, 1]) + 16), int(s.w + 16)), np.uint8); cv2.fillPoly(m, [np.round((p - o) * 16).astype(np.int32) for p in q], 255, cv2.LINE_AA, 4); s.m = m.astype(np.float32)[..., None] / 255
+        q = sum(Y.word(text.upper(), cap), []); a = np.concatenate(q); s.w, s.h = a[:, 0].max() - a[:, 0].min(), cap; mid = np.float64([(a[:, 0].min() + a[:, 0].max()) / 2, (a[:, 1].min() + a[:, 1].max()) / 2]); s.q = [p - mid for p in q]; o = [a[:, 0].min() - 8, a[:, 1].min() - 8]; m = np.zeros((int(np.ptp(a[:, 1]) + 16), int(s.w + 16)), np.uint8); cv2.fillPoly(m, [np.round((p - o) * 16).astype(np.int32) for p in q], 255, cv2.LINE_AA, 4); s.m = m.astype(np.float32)[..., None] / 255
     def draw(s, o, P, off, n, out=1.):
         if n < 0 or out <= 0: return o
         P = np.float64(P); hw, hh = s.w / 2 + 48, s.h / 2 + 40; C = P + off; C[0] = min(max(C[0], hw + 70), W - hw - 70); C[1] = max(C[1], hh + 60); d = P - C; u = d / np.linalg.norm(d); k = min(hw / max(1e-6, abs(u[0])), hh / max(1e-6, abs(u[1]))); S = C + u * k; e = eo(n / LAND); tip = S + (P - S) * e
@@ -24,5 +24,6 @@ class Arrow:
         if n >= LAND and n < LAND + 26: Q = np.zeros_like(L); j = n - LAND; cv2.circle(Q, f(P), int((34 + 60 * eo(j / 14)) * 16), int(255 * (1 - j / 26)), 9, cv2.LINE_AA, 4); L = np.maximum(L, Q)
         g_ = eo((n - 1) / 9); sk = 28; cv2.fillConvexPoly(K, np.array([f(C + [-hw + sk, -hh * g_]), f(C + [hw + sk, -hh * g_]), f(C + [hw - sk, hh * g_]), f(C + [-hw - sk, hh * g_])], np.int32), 255, cv2.LINE_AA, 4)
         b = o[y0:y1, x0:x1].astype(np.float32); a = L.astype(np.float32) / 255 * out; k_ = K.astype(np.float32) / 255 * out; b *= 1 - cv2.GaussianBlur(np.maximum(a, k_), (0, 0), 10)[..., None] * .45; b = b * (1 - a[..., None]) + np.float32([0, 205, 255]) * a[..., None]; b = b * (1 - k_[..., None] * .9) + np.float32([16, 14, 14]) * k_[..., None] * .9; v = eo((n - 4) / 7) * out
-        if v > 0: hh_, ww = s.m.shape[:2]; x, y = int(round(C[0] - ww / 2)) - x0, int(round(C[1] - hh_ / 2)) - y0; b[y:y + hh_, x:x + ww] = b[y:y + hh_, x:x + ww] * (1 - s.m * v) + 253 * s.m * v
-        o[y0:y1, x0:x1] = np.clip(b + .5, 0, 255).astype(np.uint8); return o
+        o[y0:y1, x0:x1] = np.clip(b + .5, 0, 255).astype(np.uint8)
+        if v > 0: D3.paste(o, D3.solid([p + C for p in s.q], C, -12, 50 * (1 - v / max(out, 1e-3)) - 14, s.h * .26, (253, 252, 250), .9 + .1 * v), v, .3)
+        return o
