@@ -41,6 +41,7 @@ class Clip:
         """frames start.. (exact), after an optional crop/scale filter giving w x h"""
         w, h = w or s.W, h or s.H; r = 'pc' if s.full else 'tv'; m = s.mat if s.mat != 'smpte170m' else 'bt601'
         f = f'scale={s.W}:{s.H}:in_color_matrix={m}:in_range={r}:out_range=pc:flags=lanczos+accurate_rnd+full_chroma_int,format=bgr24'
+        if (w, h) != (s.W, s.H) and not vf and pix == 'bgr24': f = f.replace(f'scale={s.W}:{s.H}:', f'scale={w}:{h}:force_original_aspect_ratio=increase:').replace(',format=bgr24', f',crop={w}:{h},format=bgr24')   # a trimmed clip is not exactly 9:16: fill the frame, never let the rows slip
         if vf: f += ',' + vf
         c = ['ffmpeg', '-v', 'error', '-i', s.path] if not start else ['ffmpeg', '-v', 'error', '-ss', f'{max(0, (start - .5) / s.fps):.5f}', '-i', s.path]
         if count: c += ['-frames:v', str(count)]
