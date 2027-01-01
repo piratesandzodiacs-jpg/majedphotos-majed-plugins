@@ -35,8 +35,10 @@ def probe(p):
 
 
 class Source:
-    def __init__(s, path, start):
-        vf = f'fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H}'
+    def __init__(s, path, start, crop=1.):
+        """crop over 1 enlarges the picture and keeps its left side, to leave out something at the right edge"""
+        w, h = round(W * crop / 2) * 2, round(H * crop / 2) * 2
+        vf = f'fps={FPS},scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H}:0:(ih-{H})/2' if crop > 1 else f'fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H}'
         s.p = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-ss', str(start), '-i', path, '-vf', vf, '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-'], stdout=subprocess.PIPE)
         s.buf, s.got, s.flows = {}, -1, {}
         s.dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
