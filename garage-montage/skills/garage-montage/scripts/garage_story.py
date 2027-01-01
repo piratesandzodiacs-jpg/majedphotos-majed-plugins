@@ -12,7 +12,7 @@ JOB.json: {"out": "bmw.mp4", "tick": "clip with a clean click.mov", "music": "so
              "flash": [from_s, [x, y, w, h]], "sound": "a recording for a clip that came without sound.mov"}]}
 Positions are pixels of the 2160x3840 picture at clip time "ref"; from_s and to_s count from the start of the shot.
 "join": this shot carries straight on from the one before, without a transition. Cover plates first, or crop them out."""
-import json, os, subprocess, sys
+import gc, json, os, subprocess, sys
 import numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFont
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -127,7 +127,7 @@ def shot(c, n, head, tail, side, only=None):
     """frames of one shot with everything drawn on it; head and tail: whether a transition opens and closes it"""
     speed, crop, start = c.get('speed', 1.), c.get('crop', 1.), c['start']; need = int(np.ceil(n * speed)) + 2; ref = c.get('ref', .5)
     conv = lambda p: np.float64(p) * crop - [0, (H * crop - H) / 2]
-    marks = [conv(k[1]) for k in c.get('calls', [])]; poly = conv(c['shine'][0]) if 'shine' in c else None; tracks = []
+    marks = [conv(k[1]) for k in c.get('calls', [])]; poly = conv(c['shine'][0]) if 'shine' in c else None; tracks = []; v = None
     first = min(start, ref); shift = int(round((start - first) * FPS))
     if marks or poly is not None:
         v = grays(c['clip'], first, max(need + shift, int((ref - first) * FPS) + 2), crop); k0 = min(int(round((ref - first) * FPS)), len(v) - 1)
@@ -141,19 +141,21 @@ def shot(c, n, head, tail, side, only=None):
         i = int(p) + shift; a = p - int(p); m = M[min(i, len(M) - 1)] * (1 - a) + M[min(i + 1, len(M) - 1)] * a
         return (np.atleast_2d(g) / 2 @ m[:2, :2].T + m[:2, 2]) * 2
     calls = [Call(k[0], k[2], c.get('size', 120)) for k in c.get('calls', [])]; title = Title(c['title']) if 'title' in c else None; src = Source(c['clip'], start, crop)
-    for k in range(n):
-        t = k / FPS; p = k * speed
-        if only is not None and k not in only: src.frame(int(p)); continue
-        f = src.frame(int(round(p))) if speed >= .97 else src.between(p)
-        u = k / n; z = 1.01 + .05 * (u if side > 0 else 1 - u); S = np.float32([[z, 0, W / 2 * (1 - z)], [0, z, H / 2 * (1 - z)]])
-        if 'flash' in c and 0 <= t - c['flash'][0] < .34: f = flash(f, c['flash'][1], .62 * np.sin(np.pi * (t - c['flash'][0]) / .34) ** 2)
-        o = cv2.warpAffine(f, S, (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT); cam = lambda q: q @ S[:, :2].T + S[:, 2]
-        if poly is not None: o = shine(o, cam(at(tracks[-1], poly, p)), (t - c['shine'][1]) / .85)
-        for q, d, g, M in zip(c.get('calls', []), calls, marks, tracks): o = d.draw(o, cam(at(M, g, p))[0], t - q[3], q[4] - t)
-        if title: o = title.draw(o, t)
-        closing = tail and n - 1 - k < CUT; opening = head and k < 4
-        yield push(o, 1 - (n - 1 - k) / CUT if closing else 1 - k / 4 if opening else 0, side if closing else -side)
-    src.close()
+    del v
+    try:
+        for k in range(n):
+            t = k / FPS; p = k * speed
+            if only is not None and k not in only: src.frame(int(p)); continue
+            f = src.frame(int(round(p))) if speed >= .97 else src.between(p)
+            u = k / n; z = 1.01 + .05 * (u if side > 0 else 1 - u); S = np.float32([[z, 0, W / 2 * (1 - z)], [0, z, H / 2 * (1 - z)]])
+            if 'flash' in c and 0 <= t - c['flash'][0] < .34: f = flash(f, c['flash'][1], .62 * np.sin(np.pi * (t - c['flash'][0]) / .34) ** 2)
+            o = cv2.warpAffine(f, S, (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT); cam = lambda q: q @ S[:, :2].T + S[:, 2]
+            if poly is not None: o = shine(o, cam(at(tracks[-1], poly, p)), (t - c['shine'][1]) / .85)
+            for q, d, g, M in zip(c.get('calls', []), calls, marks, tracks): o = d.draw(o, cam(at(M, g, p))[0], t - q[3], q[4] - t)
+            if title: o = title.draw(o, t)
+            closing = tail and n - 1 - k < CUT; opening = head and k < 4
+            yield push(o, 1 - (n - 1 - k) / CUT if closing else 1 - k / 4 if opening else 0, side if closing else -side)
+    finally: src.close()
 
 
 def sound(job, edges, total, out):
@@ -190,11 +192,14 @@ def main():
     for i, c in enumerate(S):
         n = edges[i + 1] - edges[i]; print(' ', os.path.basename(c['clip']), flush=True); tail = i + 1 < len(S) and not S[i + 1].get('join'); head = i > 0 and not c.get('join')
         only = sorted({int(n * q) for q in (.02, .14, .26, .38, .5, .62, .74, .86)} | {n - 2}) if sheet else None; row = []
-        for k, o in zip(only or range(n), shot(c, n, head, tail, -1 if i % 2 else 1, only)):
+        gen = shot(c, n, head, tail, -1 if i % 2 else 1, only)
+        for k in only or range(n):
+            o = next(gen)
             t = (edges[i] + k) / FPS
             if t >= end_from: o = end.draw(o, t - end_from)
             if sheet: row.append(cv2.resize(o, (270, 480), interpolation=cv2.INTER_AREA))
             else: enc.stdin.write(o.tobytes())
+        gen.close(); del gen, o; gc.collect()
         if sheet: rows.append(np.hstack(row))
     if sheet: cv2.imwrite(os.path.splitext(job['out'])[0] + '-sheet.jpg', np.vstack(rows)); return
     enc.stdin.close()
