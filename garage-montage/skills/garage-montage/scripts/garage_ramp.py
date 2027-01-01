@@ -98,7 +98,7 @@ def main():
         if start + need > dur: sys.exit('the clip is too short for its shot')
     if '--plan' in sys.argv: return
     silent = job['out'] + '.video.mp4'; wav = job['out'] + '.wav'
-    enc = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-', '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-maxrate', '110M', '-bufsize', '200M', '-pix_fmt', 'yuv420p', silent], stdin=subprocess.PIPE)
+    enc = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-c:v', 'libx264', '-preset', 'medium', '-crf', '16', '-maxrate', '110M', '-bufsize', '200M', '-pix_fmt', 'yuv420p', silent], stdin=subprocess.PIPE)
     end = End(badge_y=1240); end_from = total - ENDING; m = mark()
     for i, (path, start, _) in enumerate(shots):
         n = edges[i + 1] - edges[i]

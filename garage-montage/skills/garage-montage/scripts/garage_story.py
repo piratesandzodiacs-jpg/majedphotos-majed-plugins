@@ -188,7 +188,7 @@ def main():
     print(job['out'], round(total, 2), 's'); end = End(badge_y=job.get('badge_y', 1240)); end_from = total - ENDING; rows = []
     if not sheet:
         silent, wav = job['out'] + '.video.mp4', job['out'] + '.wav'
-        enc = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-', '-c:v', 'libx264', '-preset', 'medium', '-threads', '3', '-rc-lookahead', '12', '-b:v', '68M', '-minrate', '52M', '-maxrate', '90M', '-bufsize', '90M', '-pix_fmt', 'yuv420p', silent], stdin=subprocess.PIPE)
+        enc = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-c:v', 'libx264', '-preset', 'medium', '-threads', '3', '-rc-lookahead', '12', '-b:v', '68M', '-minrate', '52M', '-maxrate', '90M', '-bufsize', '90M', '-pix_fmt', 'yuv420p', silent], stdin=subprocess.PIPE)
     for i, c in enumerate(S):
         n = edges[i + 1] - edges[i]; print(' ', os.path.basename(c['clip']), flush=True); tail = i + 1 < len(S) and not S[i + 1].get('join'); head = i > 0 and not c.get('join')
         only = sorted({int(n * q) for q in (.02, .14, .26, .38, .5, .62, .74, .86)} | {n - 2}) if sheet else None; row = []

@@ -86,7 +86,7 @@ def main():
             tiles.append(cv2.resize(stamp(move(f, i, .5), m), (360, 640), interpolation=cv2.INTER_AREA))
         cv2.imwrite(os.path.splitext(job['out'])[0] + '-sheet.jpg', np.hstack(tiles)); return
     silent = job['out'] + '.video.mp4'; wav = job['out'] + '.wav'
-    enc = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-', '-c:v', 'libx265', '-preset', 'fast', '-b:v', '62M', '-maxrate', '90M', '-bufsize', '124M', '-x265-params', 'log-level=error:rc-lookahead=12:frame-threads=2', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1', silent], stdin=subprocess.PIPE)
+    enc = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-c:v', 'libx265', '-preset', 'fast', '-b:v', '62M', '-maxrate', '90M', '-bufsize', '124M', '-x265-params', 'log-level=error:rc-lookahead=12:frame-threads=2', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1', silent], stdin=subprocess.PIPE)
     end = End(badge_y=1240); end_from = total - ENDING
     for i, (path, start, _, *fx) in enumerate(shots):
         n = edges[i + 1] - edges[i]

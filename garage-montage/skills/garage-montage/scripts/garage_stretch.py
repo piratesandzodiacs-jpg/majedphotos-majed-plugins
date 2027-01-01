@@ -83,6 +83,6 @@ if __name__ == '__main__':
         want = {int(v) for v in np.linspace(8, n - 1, 6)}
         cv2.imwrite(dst, np.hstack([cv2.resize(o, (432, 768), interpolation=cv2.INTER_AREA) for _, o in render(src, name, want)]))
     else:
-        out = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', '60', '-i', '-', '-c:v', 'libx265', '-preset', 'fast', '-b:v', '60M', '-x265-params', 'log-level=error:rc-lookahead=12:frame-threads=2', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1', dst], stdin=subprocess.PIPE)
+        out = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', '60', '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-c:v', 'libx265', '-preset', 'fast', '-b:v', '60M', '-x265-params', 'log-level=error:rc-lookahead=12:frame-threads=2', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1', dst], stdin=subprocess.PIPE)
         for _, o in render(src, name): out.stdin.write(o.tobytes())
         out.stdin.close(); out.wait()
