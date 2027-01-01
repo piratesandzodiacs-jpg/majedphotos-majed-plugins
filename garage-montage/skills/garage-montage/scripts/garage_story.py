@@ -9,7 +9,7 @@ a short blurred push. One reel per car, ending on the usual fog and garage logo.
 JOB.json: {"out": "bmw.mp4", "tick": "clip with a clean click.mov", "music": "song.wav" (optional), "badge_y": 1240 (height of the closing logo),
   "shots": [{"clip": "a.mov", "start": .1, "speed": .7, "beats": 5, "crop": 1.0, "ref": .5, "join": false, "title": "BMW",
              "calls": [["Roof Panel Painted", [x, y], [dx, dy], from_s, to_s]], "shine": [[[x, y], ...], from_s],
-             "flash": [from_s, [x, y, w, h]]}]}
+             "flash": [from_s, [x, y, w, h]], "sound": "a recording for a clip that came without sound.mov"}]}
 Positions are pixels of the 2160x3840 picture at clip time "ref"; from_s and to_s count from the start of the shot.
 "join": this shot carries straight on from the one before, without a transition. Cover plates first, or crop them out."""
 import json, os, subprocess, sys
@@ -165,7 +165,7 @@ def sound(job, edges, total, out):
         k = max(0, int(t * SR)); m = min(len(s), L - k)
         if m > 0: Y[k:k + m] += s[:m] * g
     for j, c in enumerate(job['shots']):
-        t0, t1 = edges[j], edges[j + 1]; x = audio(c['clip'])
+        t0, t1 = edges[j], edges[j + 1]; x = audio(c.get('sound', c['clip']))
         if len(x) > SR // 2:
             n = int((t1 - t0) * SR); b = x[int(c['start'] * SR):]; b = np.concatenate([b] + [b[::-1], b] * (n // max(1, len(b)) + 1))[:n].copy() if len(b) > SR // 4 else np.zeros((n, 2)); r = np.sqrt((b ** 2).mean()); a = int(.05 * SR); b[:a] *= np.linspace(0, 1, a)[:, None]; b[-a:] *= np.linspace(1, 0, a)[:, None]; put(b, t0, min(3., .05 / max(r, 1e-5)))
             if j and not c.get('join'):
@@ -186,7 +186,7 @@ def main():
     print(job['out'], round(total, 2), 's'); end = End(badge_y=job.get('badge_y', 1240)); end_from = total - ENDING; rows = []
     if not sheet:
         silent, wav = job['out'] + '.video.mp4', job['out'] + '.wav'
-        enc = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-', '-c:v', 'libx264', '-preset', 'medium', '-b:v', '68M', '-minrate', '52M', '-maxrate', '90M', '-bufsize', '90M', '-pix_fmt', 'yuv420p', silent], stdin=subprocess.PIPE)
+        enc = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-', '-c:v', 'libx264', '-preset', 'medium', '-threads', '3', '-rc-lookahead', '12', '-b:v', '68M', '-minrate', '52M', '-maxrate', '90M', '-bufsize', '90M', '-pix_fmt', 'yuv420p', silent], stdin=subprocess.PIPE)
     for i, c in enumerate(S):
         n = edges[i + 1] - edges[i]; print(' ', os.path.basename(c['clip']), flush=True); tail = i + 1 < len(S) and not S[i + 1].get('join'); head = i > 0 and not c.get('join')
         only = sorted({int(n * q) for q in (.02, .14, .26, .38, .5, .62, .74, .86)} | {n - 2}) if sheet else None; row = []
@@ -197,7 +197,9 @@ def main():
             else: enc.stdin.write(o.tobytes())
         if sheet: rows.append(np.hstack(row))
     if sheet: cv2.imwrite(os.path.splitext(job['out'])[0] + '-sheet.jpg', np.vstack(rows)); return
-    enc.stdin.close(); enc.wait(); sound(job, [e / FPS for e in edges], total, wav)
+    enc.stdin.close()
+    if enc.wait(): sys.exit('the encoder stopped')
+    sound(job, [e / FPS for e in edges], total, wav)
     subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-i', silent, '-i', wav, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', job['out']], check=True); os.remove(silent); os.remove(wav); print('wrote', job['out'])
 
 
