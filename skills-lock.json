@@ -266,6 +266,14 @@
       "source": "tapanshah/Ads-audit-Claude",
       "sourceType": "github"
     },
+    "agent-browser": {
+      "commit": "e8d8cd2531f4b945c2d442b23cdadad7f80d3b80",
+      "computedHash": "36cf8ad2cbff53497cd8d3033903cd1f4221f89d26c1c975a7fef01a2e630172",
+      "installMode": "copy",
+      "skillPath": "skills/agent-browser/SKILL.md",
+      "source": "vercel-labs/agent-browser",
+      "sourceType": "github"
+    },
     "agent-email-inbox": {
       "commit": "01e15c35f5705f9b4075f04c8258bf0c99a4e2d7",
       "computedHash": "61157a1f3781aca3614c1ff7777545b5a4e4cf8bec50d951d791b40796e902d0",
@@ -973,6 +981,14 @@
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github"
     },
+    "craft-anything": {
+      "commit": "139fd7bf293a63d2ee76e3e81a33683e8d7c5267",
+      "computedHash": "226159c6ceb9466bec6252fb22e8da25bf28a7d45ca0513fc3ae0866e3e57f99",
+      "installMode": "copy",
+      "skillPath": "crates/setup/src/skill.md",
+      "source": "storytold/craft-anything",
+      "sourceType": "github"
+    },
     "create-app": {
       "commit": "436074a61568d7805e94607bdedec4a73784a6da",
       "computedHash": "38f92bf3a82b2981ae2fdf7e5d0cb9c90ce4ac6fc3df706bf52a3ee310c49cd5",
@@ -1141,6 +1157,14 @@
       "source": "elevenlabs/skills",
       "sourceType": "github"
     },
+    "effectcraft": {
+      "commit": "29e45a2da3a2ba5cda4b486d418eab115e6fc9a9",
+      "computedHash": "0eb30dcb261be5600337a81ba6800b8dd953d38115e164758680677779410403",
+      "installMode": "copy",
+      "skillPath": ".opencode/skills/effectcraft/SKILL.md",
+      "source": "storytold/effectcraft",
+      "sourceType": "github"
+    },
     "effort-reduction": {
       "commit": "910545c278d999cff14fd6d543f3df34ec0bbe4d",
       "computedHash": "dd94ccf1b1343f65b1694fb5f6d30836a7b5962c2b2c7a1d8220fad055f13f74",
@@ -1216,6 +1240,14 @@
       "computedHash": "8ac6a6881df107a32d1ed74dc0d9ae52232c7416fe4acc37ae1f281f9668e49b",
       "skillPath": "skills/free-tools/SKILL.md",
       "source": "coreyhaines31/marketingskills",
+      "sourceType": "github"
+    },
+    "frontend-design": {
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
+      "installMode": "copy",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "source": "anthropics/skills",
       "sourceType": "github"
     },
     "gemini-carousel": {
@@ -1356,6 +1388,22 @@
       "computedHash": "f2c09405144d0ff472031679d5b310c850fd35bb537862c4f9b261b7543fcd40",
       "skillPath": "skills/graphic-designer/SKILL.md",
       "source": "charlie947/social-media-skills",
+      "sourceType": "github"
+    },
+    "grill-me": {
+      "commit": "558baad362af1352fb24c7998d758ba15ed8d581",
+      "computedHash": "ab1acb9fbd9eaee03da254abb8a8de228d1e7a07475fe959da4a5eefa34ea4b9",
+      "installMode": "copy",
+      "skillPath": "skills/productivity/grill-me/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "grilling": {
+      "commit": "558baad362af1352fb24c7998d758ba15ed8d581",
+      "computedHash": "d5a97de4772ce8bd340be2870235fe94a0c97ec19cfb33f1d9459d59a9dbbd40",
+      "installMode": "copy",
+      "skillPath": "skills/productivity/grilling/SKILL.md",
+      "source": "mattpocock/skills",
       "sourceType": "github"
     },
     "grow-app": {
@@ -3225,22 +3273,6 @@
       "computedHash": "8c4ae6468fe12a192cdf5ec50ebfd03ec0d63166f42923d7d9348c2eec72b274",
       "skillPath": "yt-packaging-page/SKILL.md",
       "source": "ericosiu/ai-marketing-skills",
-      "sourceType": "github"
-    },
-    "craft-anything": {
-      "commit": "139fd7bf293a63d2ee76e3e81a33683e8d7c5267",
-      "computedHash": "226159c6ceb9466bec6252fb22e8da25bf28a7d45ca0513fc3ae0866e3e57f99",
-      "installMode": "copy",
-      "skillPath": "crates/setup/src/skill.md",
-      "source": "storytold/craft-anything",
-      "sourceType": "github"
-    },
-    "effectcraft": {
-      "commit": "29e45a2da3a2ba5cda4b486d418eab115e6fc9a9",
-      "computedHash": "0eb30dcb261be5600337a81ba6800b8dd953d38115e164758680677779410403",
-      "installMode": "copy",
-      "skillPath": ".opencode/skills/effectcraft/SKILL.md",
-      "source": "storytold/effectcraft",
       "sourceType": "github"
     }
   },

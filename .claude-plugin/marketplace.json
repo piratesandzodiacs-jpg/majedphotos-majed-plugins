@@ -19,6 +19,11 @@
       "name": "site-security",
       "source": "./site-security",
       "description": "Website security audit and hardening: 27 checks (login & 2FA, secrets in code and Git history, database access rules, HTTPS/HSTS, headers, CORS, cookies, CSRF, rate limiting, uploads, payments, dependencies, exposed files) with a safe pen-test and an Arabic report"
+    },
+    {
+      "name": "dev-skills",
+      "source": "./dev-skills",
+      "description": "مهارات التصميم ومراجعة الخطط وتصفح المواقع: frontend-design و grill-me و grilling و agent-browser"
     }
   ]
 }
