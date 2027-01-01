@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Garage tour reel: calm shots with a slow moving camera, short blur pushes between them on the beat, a small garage logo
-held at the bottom, and the usual fog-and-logo ending on the last car. Footage colours are not touched.
+"""Garage tour reel: a car first, a burst of very short shots with a negative flash on each, then straight cuts on the beat
+with only a slow moving camera, a small garage logo held at the bottom, and the usual fog-and-logo ending on the last car.
+Footage colours are not touched; the only change is the few inverted frames of the flash.
 
   garage_tour.py JOB.json            write the video
   garage_tour.py JOB.json --sheet    one still per shot, to check framing first
 
-JOB.json: {"song": "song.wav", "out": "tour.mp4", "shots": [["clip.mp4", start_seconds, beats], ...]}
+JOB.json: {"song": "song.wav", "out": "tour.mp4", "shots": [["clip.mp4", start_seconds, beats, "flash"?], ...]}
 The first and last shots must show a car. Cover plates first with garage_plate.py.
 Sound: the song from its first beat, and at every change of shot the loudest moment of the incoming clip's own recording."""
 import json, os, subprocess, sys
@@ -15,7 +16,7 @@ from garage_end import End
 
 W, H, FPS, SR = 2160, 3840, 60, 48000
 BEAT, LEAD, ENDING = .5882, .25, 2.4          # the garage song; LEAD is the silence before its first beat
-HALF = 7                                      # frames on each side of a cut that push and blur
+FLASH = 4                                     # inverted frames at the start of a flashed shot
 
 
 def read(path, start, n):
@@ -30,18 +31,12 @@ def read(path, start, n):
     p.kill(); p.wait()
 
 
-def move(f, i, u, k, n):
-    """a slow push and tilt, alternating by shot, plus a fast zoom with blur on the two sides of each cut"""
+def move(f, i, u):
+    """a slow push and tilt, the direction alternating by shot; nothing happens at the cut itself"""
     d = -1 if i % 2 else 1
-    z = 1.03 + .07 * (u if d > 0 else 1 - u); ang = d * (1.1 - 2.2 * u)
-    edge = max(0, 1 - k / HALF) if i else 0
-    tail = max(0, 1 - (n - 1 - k) / HALF)
-    z += .22 * edge ** 2 + .22 * tail ** 2
+    z = 1.04 + .11 * (u if d > 0 else 1 - u); ang = d * (1.6 - 3.2 * u)
     M = cv2.getRotationMatrix2D((W / 2, H / 2), ang, z)
-    o = cv2.warpAffine(f, M, (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
-    q = max(edge, tail)
-    if q > .1: o = cv2.blur(o, (int(90 * q) | 1, int(150 * q) | 1))
-    return o
+    return cv2.warpAffine(f, M, (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
 
 
 def mark():
@@ -68,7 +63,7 @@ def audio(path):
 def mix(job, cuts, total, out):
     L = int(total * SR); song = audio(job['song'])[int(LEAD * SR):]
     Y = np.zeros((L, 2)); n = min(L, len(song)); Y[:n] = song[:n]; Y *= .72 / np.abs(Y).max()
-    for (path, _, _), t in zip(job['shots'][1:], cuts[1:]):
+    for (path, *_), t in zip(job['shots'][1:], cuts[1:]):
         x = audio(path)
         if len(x) < SR // 2: continue
         e = np.convolve(np.abs(x).max(1), np.ones(480) / 480, 'same'); j = max(0, int(np.argmax(e)) - int(.1 * SR))
@@ -85,19 +80,20 @@ def main():
     m = mark()
     if '--sheet' in sys.argv:
         tiles = []
-        for i, (path, start, _) in enumerate(shots):
+        for i, (path, start, *_) in enumerate(shots):
             n = edges[i + 1] - edges[i]
             for f in read(path, start, n // 2 + 1): pass
-            tiles.append(cv2.resize(stamp(move(f, i, .5, n // 2, n), m), (360, 640), interpolation=cv2.INTER_AREA))
+            tiles.append(cv2.resize(stamp(move(f, i, .5), m), (360, 640), interpolation=cv2.INTER_AREA))
         cv2.imwrite(os.path.splitext(job['out'])[0] + '-sheet.jpg', np.hstack(tiles)); return
     silent = job['out'] + '.video.mp4'; wav = job['out'] + '.wav'
     enc = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-', '-c:v', 'libx265', '-preset', 'fast', '-b:v', '62M', '-maxrate', '90M', '-bufsize', '124M', '-x265-params', 'log-level=error:rc-lookahead=12:frame-threads=2', '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1', silent], stdin=subprocess.PIPE)
     end = End(badge_y=1240); end_from = total - ENDING
-    for i, (path, start, _) in enumerate(shots):
-        n = edges[i + 1] - edges[i]; last = i == len(shots) - 1
+    for i, (path, start, _, *fx) in enumerate(shots):
+        n = edges[i + 1] - edges[i]
         for k, f in enumerate(read(path, start, n)):
             t = (edges[i] + k) / FPS
-            o = move(f, i, k / n, k, 10 ** 9 if last else n)
+            o = move(f, i, k / n)
+            if 'flash' in fx and k < FLASH: o = 255 - o
             o = end.draw(o, t - end_from) if t >= end_from else stamp(o, m)
             enc.stdin.write(o.tobytes())
     enc.stdin.close(); enc.wait()
