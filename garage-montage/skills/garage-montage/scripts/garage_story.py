@@ -11,6 +11,8 @@ JOB.json: {"out": "bmw.mp4", "tick": "clip with a clean click.mov", "music": "so
              "calls": [["Roof Panel Painted", [x, y], [dx, dy], from_s, to_s]], "shine": [[[x, y], ...], from_s],
              "flash": [from_s, [x, y, w, h]], "sound": "a recording for a clip that came without sound.mov"}]}
 Positions are pixels of the 2160x3840 picture at clip time "ref"; from_s and to_s count from the start of the shot.
+"cut": "page" on a shot: the shot before it turns over like a page, and a camera flash and a hit land on the beat.
+"hits": [s, ...]: a flash with a small kick inside the shot. "sfx": {"page","flash","hit","click"}: recorded sounds for them.
 "join": this shot carries straight on from the one before, without a transition. Cover plates first, or crop them out."""
 import gc, json, os, subprocess, sys
 import numpy as np, cv2
@@ -86,7 +88,7 @@ class Call:
 class Title:
     """the car's name, yellow, low in the picture"""
     def __init__(s, text):
-        f = ImageFont.truetype(SERIF, 190); gap = 22; w = int(sum(f.getlength(c) + gap for c in text)); im = Image.new('L', (w + 120, 330), 0); d = ImageDraw.Draw(im); x = 60
+        f = ImageFont.truetype(SERIF, 190); gap = 22; w = sum(f.getlength(c) + gap for c in text); k = min(1, 1860 / w); f = ImageFont.truetype(SERIF, int(190 * k)); gap = 22 * k; w = int(sum(f.getlength(c) + gap for c in text)); im = Image.new('L', (w + 120, 330), 0); d = ImageDraw.Draw(im); x = 60
         for c in text: d.text((x, 225), c, font=f, fill=255, anchor='ls'); x += f.getlength(c) + gap
         s.a = np.asarray(im, np.float32) / 255; s.sh = np.clip(cv2.GaussianBlur(s.a, (0, 0), 9) * 1.5, 0, .8)
 
@@ -123,9 +125,29 @@ def push(o, q, side):
     return cv2.blur(o, (int(190 * q * q) | 1, int(16 * q) | 1))
 
 
-def shot(c, n, head, tail, side, only=None):
+TURN = 17                                     # frames the page takes to turn, ending on the beat
+
+
+def page(a, b, u):
+    """a turns over from right to left and uncovers b; the curl shows the back of the page"""
+    u = u * u * (3 - 2 * u); R = 520; yy, xx = np.mgrid[0:H, 0:W].astype(np.float32); d = xx - (W + 420 - u * (W + 900) + (yy - H / 2) * -.22)
+    o = b.astype(np.float32) * (1 - .62 * np.exp(-np.clip(d, 0, None) / 190))[..., None]
+    left = d <= -R; sh = 1 - .5 * np.exp(-np.clip(-R - d, 0, None) / 120); o[left] = a[left] * sh[left][:, None]
+    c = (d <= 0) & ~left; q = np.clip(-d / R, 0, 1); back = cv2.remap(a, np.clip(xx - 2 * d, 0, 2 * W - 2 - xx), yy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT).astype(np.float32) * .16 + 205
+    light = .62 + .5 * np.clip(np.sin(np.pi * np.clip(q * 1.06, 0, 1)), 0, 1) ** .8; o[c] = (back * light[..., None])[c]; return np.clip(o, 0, 255).astype(np.uint8)
+
+
+def kick(o, k, power=1.):
+    """the flash and its kick, k frames after the beat"""
+    if k < 0 or k > 26: return o
+    z = 1 + .085 * power * np.exp(-k / 5.5) * np.cos(k / 3.2); v = .95 * power * np.exp(-k / 3.6)
+    o = cv2.warpAffine(o, np.float32([[z, 0, W / 2 * (1 - z)], [0, z, H / 2 * (1 - z)]]), (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    return np.clip(o + (255 - o.astype(np.float32)) * min(1, v) + .5, 0, 255).astype(np.uint8) if v > .01 else o
+
+
+def shot(c, n, head, tail, side, only=None, pre=0):
     """frames of one shot with everything drawn on it; head and tail: whether a transition opens and closes it"""
-    speed, crop, start = c.get('speed', 1.), c.get('crop', 1.), c['start']; need = int(np.ceil(n * speed)) + 2; ref = c.get('ref', .5)
+    speed, crop, start = c.get('speed', 1.), c.get('crop', 1.), c['start']; need = int(np.ceil((n + pre) * speed)) + 2; ref = c.get('ref', .5)
     conv = lambda p: np.float64(p) * crop - [0, (H * crop - H) / 2]
     marks = [conv(k[1]) for k in c.get('calls', [])]; poly = conv(c['shine'][0]) if 'shine' in c else None; tracks = []; v = None
     first = min(start, ref); shift = int(round((start - first) * FPS))
@@ -143,15 +165,16 @@ def shot(c, n, head, tail, side, only=None):
     calls = [Call(k[0], k[2], c.get('size', 120)) for k in c.get('calls', [])]; title = Title(c['title']) if 'title' in c else None; src = Source(c['clip'], start, crop)
     del v
     try:
-        for k in range(n):
-            t = k / FPS; p = k * speed
+        for k in range(-pre, n):
+            t = k / FPS; p = (k + pre) * speed
             if only is not None and k not in only: src.frame(int(p)); continue
             f = src.frame(int(round(p))) if speed >= .97 else src.between(p)
-            u = k / n; z = 1.01 + .05 * (u if side > 0 else 1 - u); S = np.float32([[z, 0, W / 2 * (1 - z)], [0, z, H / 2 * (1 - z)]])
+            u = max(k, 0) / n; z = 1.01 + .05 * (u if side > 0 else 1 - u); S = np.float32([[z, 0, W / 2 * (1 - z)], [0, z, H / 2 * (1 - z)]])
             if 'flash' in c and 0 <= t - c['flash'][0] < .34: f = flash(f, c['flash'][1], .62 * np.sin(np.pi * (t - c['flash'][0]) / .34) ** 2)
             o = cv2.warpAffine(f, S, (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT); cam = lambda q: q @ S[:, :2].T + S[:, 2]
             if poly is not None: o = shine(o, cam(at(tracks[-1], poly, p)), (t - c['shine'][1]) / .85)
             for q, d, g, M in zip(c.get('calls', []), calls, marks, tracks): o = d.draw(o, cam(at(M, g, p))[0], t - q[3], q[4] - t)
+            for q in c.get('hits', []): o = kick(o, k - int(round(q * FPS)), .62)
             if title: o = title.draw(o, t)
             closing = tail and n - 1 - k < CUT; opening = head and k < 4
             yield push(o, 1 - (n - 1 - k) / CUT if closing else 1 - k / 4 if opening else 0, side if closing else -side)
@@ -166,11 +189,19 @@ def sound(job, edges, total, out):
     def put(s, t, g):
         k = max(0, int(t * SR)); m = min(len(s), L - k)
         if m > 0: Y[k:k + m] += s[:m] * g
+    fx = {}
+    for n_, f in job.get('sfx', {}).items():
+        z = audio(f); i = int(np.argmax(np.abs(z).max(1))); z = z / max(np.abs(z).max(), 1e-6); fx[n_] = (z, i / SR)     # placed by their loudest moment
+
+    def land(name, t, g):
+        if name in fx: z, at = fx[name]; w = z[max(0, int((at - .5) * SR)):int((at + 1.6) * SR)]; put(w, t - min(at, .5), g)
     for j, c in enumerate(job['shots']):
+        for q in c.get('hits', []): land('flash', edges[j] + q, .5); land('click', edges[j] + q, .55); land('hit', edges[j] + q, .3)
+        if c.get('cut') == 'page': land('page', edges[j] - .13, .8); land('flash', edges[j] + .01, .55); land('hit', edges[j], .85)
         t0, t1 = edges[j], edges[j + 1]; x = audio(c.get('sound', c['clip']))
         if len(x) > SR // 2:
             n = int((t1 - t0) * SR); b = x[int(c['start'] * SR):]; b = np.concatenate([b] + [b[::-1], b] * (n // max(1, len(b)) + 1))[:n].copy() if len(b) > SR // 4 else np.zeros((n, 2)); r = np.sqrt((b ** 2).mean()); a = int(.05 * SR); b[:a] *= np.linspace(0, 1, a)[:, None]; b[-a:] *= np.linspace(1, 0, a)[:, None]; put(b, t0, min(3., .05 / max(r, 1e-5)))
-            if j and not c.get('join'):
+            if j and not c.get('join') and not ('hit' in fx and c.get('cut') == 'page'):
                 env = np.convolve(np.abs(x).max(1), np.ones(480) / 480, 'same'); i = max(0, int(np.argmax(env)) - int(.1 * SR)); s = x[i:i + int(.45 * SR)].copy(); a = min(int(.08 * SR), len(s)); s[:a] *= np.linspace(0, 1, a)[:, None]; s[-a:] *= np.linspace(1, 0, a)[:, None]; put(s, t0 - .1, .5 / max(np.abs(s).max(), 1e-6))
         for q in c.get('calls', []):
             put(tick, t0 + q[3], .42)
@@ -183,22 +214,26 @@ def sound(job, edges, total, out):
 def main():
     job = json.load(open(sys.argv[1])); S = job['shots']; edges = [int(round(b * BEAT * FPS)) for b in np.cumsum([0] + [c['beats'] for c in S])]; total = edges[-1] / FPS; sheet = '--sheet' in sys.argv
     for c, a, b in zip(S, edges, edges[1:]):
-        need, dur = c['start'] + (b - a) / FPS * c.get('speed', 1.), probe(c['clip'])
+        need, dur = c['start'] + ((b - a) + (TURN if c.get('cut') == 'page' else 0)) / FPS * c.get('speed', 1.), probe(c['clip'])
         if need > dur + .03: sys.exit(f"{c['clip']}: needs {need:.2f} s of {dur:.2f} s")
     print(job['out'], round(total, 2), 's'); end = End(badge_y=job.get('badge_y', 1240)); end_from = total - ENDING; rows = []
     if not sheet:
         silent, wav = job['out'] + '.video.mp4', job['out'] + '.wav'
         enc = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', '-c:v', 'libx264', '-preset', 'medium', '-threads', '3', '-rc-lookahead', '12', '-b:v', '68M', '-minrate', '52M', '-maxrate', '90M', '-bufsize', '90M', '-pix_fmt', 'yuv420p', silent], stdin=subprocess.PIPE)
     for i, c in enumerate(S):
-        n = edges[i + 1] - edges[i]; print(' ', os.path.basename(c['clip']), flush=True); tail = i + 1 < len(S) and not S[i + 1].get('join'); head = i > 0 and not c.get('join')
+        n = edges[i + 1] - edges[i]; print(' ', os.path.basename(c['clip']), flush=True); turn = i > 0 and c.get('cut') == 'page'; off = i + 1 < len(S) and S[i + 1].get('cut') == 'page'; tail = i + 1 < len(S) and not S[i + 1].get('join') and not off; head = i > 0 and not c.get('join') and not turn
         only = sorted({int(n * q) for q in (.02, .14, .26, .38, .5, .62, .74, .86)} | {n - 2}) if sheet else None; row = []
-        gen = shot(c, n, head, tail, -1 if i % 2 else 1, only)
-        for k in only or range(n):
+        pre = TURN if turn and not sheet else 0; gen = shot(c, n, head, tail, -1 if i % 2 else 1, only, pre); keep = []
+        for k in only or range(-pre, n):
             o = next(gen)
+            if k < 0: enc.stdin.write(page(held[k + pre], o, (k + pre + .5) / pre).tobytes()); continue
+            if turn: o = kick(o, k)
             t = (edges[i] + k) / FPS
             if t >= end_from: o = end.draw(o, t - end_from)
             if sheet: row.append(cv2.resize(o, (270, 480), interpolation=cv2.INTER_AREA))
+            elif off and k >= n - TURN: keep.append(o)
             else: enc.stdin.write(o.tobytes())
+        held = keep
         gen.close(); del gen, o; gc.collect()
         if sheet: rows.append(np.hstack(row))
     if sheet: cv2.imwrite(os.path.splitext(job['out'])[0] + '-sheet.jpg', np.vstack(rows)); return
